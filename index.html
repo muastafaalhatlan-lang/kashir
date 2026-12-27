@@ -91,7 +91,8 @@ dialog::backdrop{background:#0008}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .trip{display:block!important}.tHead{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;width:100%;min-height:52px}.tHead:focus-visible{outline:3px solid currentColor;outline-offset:2px;border-radius:8px}.tHead>span:first-child{flex:1;min-width:0}.tHead>span:first-child>span{display:block}
 .tOk{color:light-dark(#0f7a3d,#4fd08a);font-size:14px}.tBad{color:light-dark(#c62828,#ff8a80);font-size:14px}.tBody ol{list-style:none;margin:8px 0;padding:0}.tBody ol li{display:flex;justify-content:space-between;gap:10px;padding:6px 0}
-#rcPhoto{margin-top:10px}#rcPhoto summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+.rcv.warn{border-color:#e08600;background:#e0860018}#rcGaps ul{list-style:none;margin:0;padding:0}.gap{border-inline-start:4px solid #e08600;padding-inline-start:8px}.rcr .gAdd{width:auto;padding:0 12px}.rcScroll{max-height:60vh;overflow:auto;border:1px solid var(--line);border-radius:10px}#rcView{position:relative}#rcImg{display:block;width:100%}#rcMarks i{position:absolute;left:0;right:0;pointer-events:none}#rcMarks .got{background:#1fbf6540}#rcMarks .lost{background:#e0860055}
+#rcPhoto{margin:10px 0}#rcPhoto summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 </style>
 </head>
 <body>
@@ -152,9 +153,10 @@ dialog::backdrop{background:#0008}
 <input type="file" id="rcFile" accept="image/*" hidden>
 <section class="panel" id="rc" hidden aria-label="مراجعة الفاتورة">
  <div id="rcSum" role="status"></div>
+ <div id="rcGaps"></div>
+ <details id="rcPhoto" hidden><summary>صورة الفاتورة (الأخضر قُرئ، واضغط على السطر الناقص لتضيفه)</summary><div class="rcScroll"><div id="rcView"><img id="rcImg" alt="صورة الفاتورة"><div id="rcMarks" aria-hidden="true"></div></div></div></details>
  <ul id="rcList"></ul>
- <div class="foot" id="rcFoot" hidden><button id="rcSort" class="pri">رتّب السلة مثل الفاتورة</button><button id="rcAdd">أضف الناقص للسلة</button><button id="rcUse" hidden>اعتمد إجمالي الفاتورة للمشوار</button><button id="rcTot">عدّل الإجمالي</button></div>
- <details id="rcPhoto" hidden><summary>صورة الفاتورة كاملة</summary><img id="rcImg" alt="صورة الفاتورة" style="width:100%;border-radius:10px;margin-top:8px"></details>
+ <div class="foot" id="rcFoot" hidden><button id="rcSort" class="pri">رتّب السلة مثل الفاتورة</button><button id="rcAdd">أضف الناقص للسلة</button><button id="rcUse" hidden>اعتمد إجمالي الفاتورة للمشوار</button><button id="rcNew">أضف سطرًا ناقصًا</button><button id="rcTot">عدّل الإجمالي</button></div>
  <div class="foot"><button id="rcClose">إغلاق</button></div>
 </section>
 
@@ -206,7 +208,7 @@ function render(){
 let tT;
 let openTrip=null;
 function renderTrips(tr=[...S.trips].sort((a,b)=>b.at-a.at)){
- const state=x=>{const q=x.rc;if(!q)return'<span class="small">لم تُراجع فاتورته</span>';return q.sumOk&&q.bagOk?'<span class="tOk">✓ فاتورته صحيحة ومطابقة</span>':'<span class="tBad">✗ '+(q.sumOk?'فاتورته لا تطابق المسجّل':'حساب فاتورته فيه فرق')+'</span>'};
+ const state=x=>{const q=x.rc;if(!q)return'<span class="small">لم تُراجع فاتورته</span>';return q.sumOk&&q.bagOk?'<span class="tOk">✓ فاتورته صحيحة ومطابقة</span>':'<span class="tBad">✗ '+(q.sumOk?'فاتورته لا تطابق المسجّل':q.short?'مراجعة فاتورته لم تكتمل':'مجموع أسطر فاتورته أكبر من إجماليها')+'</span>'};
  $('trips').innerHTML=tr.length?tr.map(x=>{const on=x.id===openTrip,it=x.items||[];
   return'<li class="trip" data-id="'+esc(x.id)+'"><button data-a="open" class="tHead" aria-expanded="'+on+'"><span><span>'+esc(x.date)+' — '+x.count+' قطعة</span><span class="small">'+esc((x.names||[]).slice(0,4).join('، '))+'</span>'+state(x)+'</span><b class="n">'+fmt(x.total)+'</b><span aria-hidden="true">'+(on?'▴':'▾')+'</span></button>'+
   (on?'<div class="tBody">'+(it.length?'<ol>'+it.map(i=>'<li><span>'+esc(i.name||'منتج')+(i.qty>1?' ×'+i.qty:'')+'</span><b class="n">'+fmt(i.price*i.qty)+'</b></li>').join('')+'</ol>':'<p class="small">هذا المشوار حُفظ قبل إضافة حفظ المنتجات، فالمسجّل منه الإجمالي فقط. صوّر فاتورته لتدقيقها وحفظ أسعارها.</p>')+
@@ -639,7 +641,7 @@ function receiptRows(d){
    else if(/^\d{12,14}$/.test(t)||/^\d{8}$/.test(t))code=t;
    else if(q=t.match(/^[x*]?(\d{1,3}(?:\.\d{3})?)[x*]?$/i))ints.push(+q[1])}
   const sure=r.w.filter(w=>w.c>40&&/[\da-z]/i.test(w.t));
-  return{x0:Math.min(...sure.map(w=>w.b.x0)),x1:Math.max(...sure.map(w=>w.b.x1)),y0:Math.min(...r.w.map(w=>w.b.y0)),y1:Math.max(...r.w.map(w=>w.b.y1)),text,money,ints,code}});
+  return{w:r.w,x0:Math.min(...sure.map(w=>w.b.x0)),x1:Math.max(...sure.map(w=>w.b.x1)),y0:Math.min(...r.w.map(w=>w.b.y0)),y1:Math.max(...r.w.map(w=>w.b.y1)),text,money,ints,code}});
 }
 const norm2=s=>s.replace(/[٠-٩]/g,d=>AR.indexOf(d)).replace(/[٫,]/g,'.').replace(/[–—−]/g,'-').replace(/×/g,'x');
 /* find the column whose amounts add up to an amount printed below them: that proves both the items and the total */
@@ -649,17 +651,19 @@ function readLines(rows,W){
  const isTotal=r=>/tota|net|amoun|due|اجمالي|إجمالي|المجموع/i.test(r.text)&&!/item|qty/i.test(r.text),cols=[];
  for(const m of all){for(const side of ['x1','x0']){let c=cols.find(c=>c.side===side&&Math.abs(c.x-m[side])<W*.03);if(!c)cols.push(c={side,x:m[side],a:[]});if(!c.a.some(q=>q.ri===m.ri))c.a.push(m)}}
  let best=null;
- for(const c of cols)for(let s=0;s<Math.min(3,c.a.length);s++){let sum=0;
+ for(const c of cols)for(let s=0;s<Math.min(3,c.a.length);s++){let sum=0;const f=rows[c.a[s].ri];if(isTotal(f)&&f.money.length===1)continue; /* subtotal + VAT = total is not a list of items */
   for(let k=s;k<c.a.length;k++){sum+=c.a[k].v;const n=k-s+1,after=all.filter(m=>m.ri>c.a[k].ri);
    const T=after.find(m=>same(m.v,sum));if(!T||sum<=0)continue;
    if(c.a[k+1]&&c.a[k+1].ri<T.ri||c.a.length-k>7)continue; /* the total comes right after the last item, with only a few lines below it */
-   if(n===1&&!isTotal(rows[T.ri]))continue;
+   if(n===1&&(!isTotal(rows[T.ri])||isTotal(rows[c.a[k].ri])))continue;
    const more=after.filter(m=>m.ri>=T.ri&&same(m.v,sum*1.15)&&after.some(q=>same(q.v,sum*.15)))[0]; /* VAT added at the end */
    const sc=n*2-s*3+(isTotal(rows[T.ri])?1:0);if(!best||sc>best.sc)best={sc,items:c.a.slice(s,k+1),total:more?more.v:T.v,vat:more?more.v-T.v:0,ok:true}}}
  if(!best){ /* does not add up: take the last word TOTAL (or the largest amount) and the fullest column above it */
   const after=all.filter(m=>isTotal(rows[m.ri])),T=(after.length?after:all).reduce((a,m)=>m.v>a.v?m:a);
-  const c=cols.map(c=>c.a.filter(m=>m.ri<T.ri&&!isTotal(rows[m.ri]))).sort((a,b)=>b.length-a.length||b.reduce((t,m)=>t+m.v,0)-a.reduce((t,m)=>t+m.v,0))[0]||[];
-  best={items:c,total:T.v,vat:0,ok:false};
+  const cs=cols.map(c=>c.a.filter(m=>m.ri<T.ri&&!isTotal(rows[m.ri]))).sort((a,b)=>b.length-a.length||b.reduce((t,m)=>t+m.v,0)-a.reduce((t,m)=>t+m.v,0));let c=cs[0]||[];
+  /* the fullest column can be the price of one piece. In the column of line totals no amount is smaller than its neighbour, and some are larger */
+  for(const d of cs){if(d.length<Math.max(1,cs[0].length*.35))continue;const both=d.map(m=>[m.v,(c.find(q=>q.ri===m.ri)||{}).v]).filter(q=>q[1]!==undefined);if(both.some(q=>q[0]>q[1]+.01)&&both.filter(q=>q[0]>=q[1]-.01).length>=both.length*.8)c=d}
+  best={items:c,total:T.v,vat:0,ok:false,end:T.ri};
  }
  const tax=m=>/\bvat\b|\btax\b|ضريب/i.test(rows[m.ri].text)&&!rows[m.ri].ints.includes(1);
  while(best.items.length>1&&tax(best.items[best.items.length-1]))best.vat+=best.items.pop().v;
@@ -669,7 +673,24 @@ function readLines(rows,W){
   return l});
  /* one misread amount: quantity x price tells what it should be */
  if(!best.ok){const d=best.total-lines.reduce((t,l)=>t+l.v,0);for(const l of lines){const a=(l.alt||[]).find(a=>same(a-l.v,d));if(a!==undefined){l.v=a;l.unit=a;l.fixed=true;break}}}
- return{lines,total:best.total,vat:best.vat};
+ /* does not add up: rows between the items that hold numbers but were not counted */
+ const gaps=[];if(best.items.length&&!same(lines.reduce((t,l)=>t+l.v,0)+best.vat,best.total)){const it=best.items,used=new Set(it.map(m=>m.ri)),X0=Math.min(...it.map(m=>m.x0))-W*.02,X1=Math.max(...it.map(m=>m.x1))+W*.02;
+  for(let i=Math.max(0,it[0].ri-8);i<best.end;i++){const q=rows[i];if(used.has(i)||isTotal(q)||tax({ri:i}))continue;
+   const m=q.money.find(m=>m.x1>X0&&m.x0<X1),inCol=q.w.some(w=>w.b.x1>X0&&w.b.x0<X1&&/\d/.test(w.t)&&!/^\d{8,}$/.test(w.t)&&!/[\/:]/.test(w.t));
+   if(m||q.money.length||inCol&&i>it[0].ri){const calc=Math.max(0,...q.money.flatMap(u=>[u.v,...q.ints.filter(k=>k>0&&k<100&&Number.isInteger(k)).map(k=>Math.round(k*u.v*100)/100)]));gaps.push({v:m?m.v:0,calc,y0:q.y0,y1:q.y1,x0:q.x0,x1:q.x1})}}}
+ return{lines,gaps,total:best.total,vat:best.vat,X0:best.items.length?Math.min(...best.items.map(m=>m.x0)):0,X1:best.items.length?Math.max(...best.items.map(m=>m.x1)):W};
+}
+/* read the uncounted rows again, enlarged. They become lines by themselves only if the receipt then adds up exactly */
+async function rereadGaps(w,c,r){
+ if(!r.gaps.length)return;
+ await w.setParameters({tessedit_pageseg_mode:'7'});
+ for(const g of r.gaps.slice(0,25)){if(g.v)continue;const h=g.y1-g.y0,x0=Math.max(0,r.X0-h*.8),x1=Math.min(c.width,r.X1+h*.8),k=Math.max(1,60/h),t=document.createElement('canvas');t.width=Math.round((x1-x0)*k)+40;t.height=Math.round(h*1.3*k)+40;const x=t.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,t.width,t.height);x.imageSmoothingQuality='high';x.drawImage(c,x0,g.y0-h*.15,x1-x0,h*1.3,20,20,(x1-x0)*k,h*1.3*k);
+  const q=norm2((await w.recognize(t)).data.text).replace(/\s*\.\s*/,'.').match(/(?:^|\D)(\d{1,4})[. ](\d{2})(?!\d)/);if(q)g.v=+q[1]+ +q[2]/100}
+ const left=r.total-(r.vat||0)-r.lines.reduce((t,l)=>t+l.v,0),adds=f=>same(r.gaps.reduce((t,g)=>t+f(g),0),left);
+ const f=[g=>g.v,g=>g.v||g.calc,g=>g.calc||g.v].find(adds);let take=[];
+ if(f)take=r.gaps.filter(g=>f(g)>0).map(g=>({...g,v:f(g)}));else{const g=r.gaps.find(g=>g.v>0&&same(g.v,left)||g.calc>0&&same(g.calc,left));if(g)take=[{...g,v:left}]}
+ if(take.length&&left>0){for(const q of take)r.lines.push({...q,c:60,code:'',qty:1,unit:q.v,found:true});r.lines.sort((a,b)=>a.y0-b.y0);r.gaps=[]}
+ else for(const g of r.gaps)g.v=g.v||(g.calc<=left+.01?g.calc:0); /* a guess for the person to check */
 }
 /* pair every receipt line with a cart item */
 function pairLines(lines,cart){
@@ -691,14 +712,14 @@ const pics=async(mode,f)=>{try{const d=await picDb();return await new Promise((o
 const putPics=(id,r)=>pics('readwrite',o=>o.put({photo:r.photo,lines:r.pics},id));
 /* pictures of deleted trips: removed at the next start, so that undo still works */
 pics('readonly',o=>o.getAllKeys()).then(k=>{const gone=(k||[]).filter(i=>!S.trips.some(x=>x.id===i));if(gone.length)pics('readwrite',o=>{gone.forEach(i=>o.delete(i))})});
-function closeReceipt(){R=null;rcRun++;$('rc').hidden=true;$('rcList').innerHTML='';$('rcPhoto').hidden=true;$('rcImg').removeAttribute('src')}
+function closeReceipt(){R=null;rcRun++;$('rc').hidden=true;$('rcList').innerHTML=$('rcGaps').innerHTML='';$('rcPhoto').hidden=true;$('rcImg').removeAttribute('src')}
 async function viewReceipt(x){
  const run=++rcRun,p=await pics('readonly',o=>o.get(x.id))||{};if(run!==rcRun||!x.rc)return;
- R={trip:x.id,total:x.rc.total,vat:x.rc.vat||0,photo:p.photo||'',pics:p.lines||[],lines:x.rc.lines.map(l=>({...l,c:l.c??100}))};renderReceipt();$('rc').scrollIntoView({block:'start'});
+ R={trip:x.id,total:x.rc.total,vat:x.rc.vat||0,photo:p.photo||'',pics:p.lines||[],gaps:x.rc.gaps||[],lines:x.rc.lines.map(l=>({...l,c:l.c??100}))};renderReceipt();$('rc').scrollIntoView({block:'start'});
 }
 $('rcBtn').onclick=()=>{rcFor=null;$('rcFile').click()};
 $('rcFile').onchange=async e=>{
- const f=e.target.files[0],to=rcFor;e.target.value='';if(!f)return;const run=++rcRun;R=null;$('rcPhoto').hidden=true;
+ const f=e.target.files[0],to=rcFor;e.target.value='';if(!f)return;const run=++rcRun;R=null;$('rcPhoto').hidden=true;$('rcGaps').innerHTML='';
  const box=$('rc'),say=t=>{if(run===rcRun)$('rcSum').innerHTML='<b>'+t+'</b>'};box.hidden=false;$('rcList').innerHTML='';$('rcFoot').hidden=true;say('يجهّز صورة الفاتورة…');box.scrollIntoView({block:'start'});
  const url=URL.createObjectURL(f);let w=null;
  try{
@@ -708,9 +729,10 @@ $('rcFile').onchange=async e=>{
   const d=(await w.recognize(c,{},{blocks:true,text:true})).data,r=readLines(receiptRows(d),c.width);
   if(run!==rcRun)return;
   if(!r||!r.lines.length){say('ما ظهرت أسعار في الصورة. افرد الفاتورة، وقرّب الكاميرا حتى تملأ الفاتورة الشاشة، ثم أعد التصوير.');return}
+  await rereadGaps(w,c,r);if(run!==rcRun)return;
   const X0=Math.max(0,Math.min(...r.lines.map(l=>l.x0))-25),X1=Math.min(c.width,Math.max(...r.lines.map(l=>l.x1))+25),cw=X1-X0;
-  for(const l of r.lines){const p=Math.round((l.y1-l.y0)*.35),t=document.createElement('canvas'),y=Math.max(0,l.y0-p),h=l.y1-l.y0+2*p;t.width=720;t.height=Math.max(20,Math.round(h*720/cw));t.getContext('2d').drawImage(c,X0,y,cw,h,0,0,720,t.height);r.pics=r.pics||[];l.k=r.pics.push(t.toDataURL('image/jpeg',.6))-1}
-  {const k=Math.min(1,1100/img.naturalWidth),t=document.createElement('canvas');t.width=Math.round(img.naturalWidth*k);t.height=Math.round(img.naturalHeight*k);t.getContext('2d').drawImage(img,0,0,t.width,t.height);r.photo=t.toDataURL('image/jpeg',.6)}
+  for(const l of [...r.lines,...r.gaps]){l.ya=l.y0/c.height;l.yb=l.y1/c.height;const p=Math.round((l.y1-l.y0)*.35),t=document.createElement('canvas'),y=Math.max(0,l.y0-p),h=l.y1-l.y0+2*p;t.width=720;t.height=Math.max(20,Math.round(h*720/cw));t.getContext('2d').drawImage(c,X0,y,cw,h,0,0,720,t.height);r.pics=r.pics||[];l.k=r.pics.push(t.toDataURL('image/jpeg',.6))-1}
+  {const k=Math.min(1,1100/c.width),t=document.createElement('canvas');t.width=Math.round(c.width*k);t.height=Math.round(c.height*k);t.getContext('2d').drawImage(c,0,0,t.width,t.height);r.photo=t.toDataURL('image/jpeg',.6)}
   if(to){if(!S.trips.some(x=>x.id===to))return say('المشوار حُذف.');r.trip=to;await putPics(to,r);if(run!==rcRun)return}
   R=r;renderReceipt();
  }catch(err){say('تعذّرت قراءة الصورة. تأكد من الاتصال بالإنترنت ثم حاول مرة ثانية.')}
@@ -719,20 +741,37 @@ $('rcFile').onchange=async e=>{
 function renderReceipt(){
  if(!R)return;
  const x=tripOf(R);if(R.trip&&!x)return closeReceipt();
- const none=x&&!(x.items||[]).length,mine=x?'المسجّل في المشوار':'سلتك',inBag=x?'المشوار':'السلة';$('rc').hidden=false;
+ const none=x&&!(x.items||[]).length,inBag=x?'المشوار':'السلة';$('rc').hidden=false;
  const L=R.lines,miss=pairLines(L,bag()),sum=L.reduce((t,l)=>t+l.v,0)+(R.vat||0),okSum=same(sum,R.total),t=x?x.total:total(),okCart=same(t,R.total),n=v=>'<b class="n">'+fmt(v)+'</b>';
+ const why=(h,a)=>a.length?'<br><b>'+h+':</b> '+a.join('، '):'';if(okSum)R.gaps=[];const gaps=R.gaps||[];
  const extra=L.filter(l=>!l.item&&l.v>0).length,all=okCart&&!miss.length&&(none||!extra);
- if(x){x.rc={total:R.total,vat:R.vat||0,lines:L.map(({v,qty,unit,code,k,c})=>({v,qty,unit,code,k,c})),sumOk:okSum,bagOk:all};saveLocal();renderTrips()}
- $('rcSum').innerHTML=(x?'<b>فاتورة مشوار '+esc(x.date)+'</b>':'')+'<div class="rcv '+(okSum?'ok':'bad')+'">'+(okSum?'✓ حساب الفاتورة صحيح: مجموع الأسطر يساوي الإجمالي '+n(R.total):'✗ مجموع الأسطر '+n(sum)+' والإجمالي المطبوع '+n(R.total)+' — الفرق '+n(Math.abs(sum-R.total))+'. قارن كل سعر بصورة سطره وصحّحه؛ إن طابقت كلها فالخطأ في الفاتورة.')+'</div>'+(R.vat?'<div class="small">يشمل ضريبة مضافة '+fmt(R.vat)+'</div>':'')+
-  '<div class="rcv '+(all?'ok':'bad')+'">'+(all?(x?'✓ الفاتورة مطابقة للمشوار':'✓ الفاتورة مطابقة لسلتك'):okCart?'الإجمالي مطابق، لكن بعض الأسطر مختلفة':mine+' '+n(t)+' — الفاتورة '+(R.total>t?'أكثر':'أقل')+' بـ '+n(Math.abs(R.total-t)))+'</div>';
+ if(x){x.rc={total:R.total,vat:R.vat||0,lines:L.map(({v,qty,unit,code,k,c,ya,yb})=>({v,qty,unit,code,k,c,ya,yb})),gaps:(R.gaps||[]).map(({v,k,ya,yb})=>({v,k,ya,yb})),short:sum<R.total,sumOk:okSum,bagOk:all};saveLocal();renderTrips()}
+ $('rcSum').innerHTML=(x?'<b>فاتورة مشوار '+esc(x.date)+'</b>':'')+(okSum?'<div class="rcv ok">✓ حساب الفاتورة صحيح: مجموع الأسطر يساوي الإجمالي '+n(R.total)+'</div>':
+  sum<R.total?'<div class="rcv warn"><b>لم تكتمل قراءة الفاتورة</b><br>قُرئ '+n(sum)+' من أصل '+n(R.total)+'.<br>الباقي '+n(R.total-sum)+' في أسطر لم تُقرأ أو قُرئت خطأ. '+(gaps.length?'راجع الأسطر البرتقالية تحت وأضفها.':R.photo?'اضغط على السطر الناقص في صورة الفاتورة تحت لتكتب سعره.':'صوّر الفاتورة من جديد عن قرب.')+'</div>':
+  '<div class="rcv warn"><b>مجموع الأسطر أكبر من الإجمالي بـ '+n(sum-R.total)+'</b><br>مجموعها '+n(sum)+' والإجمالي المطبوع '+n(R.total)+'. الأرجح أن سطرًا قُرئ خطأ أو ليس منتجًا: صحّحه أو احذفه.</div>')+(R.vat?'<div class="small">يشمل ضريبة مضافة '+fmt(R.vat)+'</div>':'')+
+  '<div class="rcv '+(all?'ok':'bad')+'">'+(all?(x?'✓ الفاتورة مطابقة للمشوار':'✓ الفاتورة مطابقة لسلتك'):
+   (okCart?'الإجمالي مطابق، لكن بعض الأسطر مختلفة.':'<b>'+(x?'سجّلت في المشوار ':'في سلتك ')+fmt(t)+' وإجمالي الفاتورة '+fmt(R.total)+'</b><br>الفاتورة '+(R.total>t?'أكثر':'أقل')+' بـ '+n(Math.abs(R.total-t))+'.')+
+   (none?'<br>منتجات هذا المشوار لم تُحفظ وقتها، فلا يمكن معرفة أي منتج سبب الفرق. المشاوير الجديدة تُحفظ بمنتجاتها.':!okSum?'<br>أكمل قراءة الفاتورة أولًا ليظهر سبب الفرق بدقة.':
+    why('في الفاتورة وليس في '+inBag,L.filter(l=>!l.item&&l.v>0).map(l=>'سطر '+(L.indexOf(l)+1)+' ('+fmt(l.v)+')'))+why('في '+inBag+' وليس في الفاتورة',miss.map(o=>esc(o.i.name||'منتج')+' ('+fmt(o.i.price*o.q)+')'))+why('سعره مختلف',L.filter(l=>l.note==='diff').map(l=>esc(l.item.name||'منتج')+' (الفاتورة '+fmt(l.v)+'، '+inBag+' '+fmt(l.item.price*(l.used||1))+')'))))+'</div>';
+ $('rcGaps').innerHTML=gaps.length?'<b>أسطر فيها أرقام ولم تُحسب</b><ul>'+gaps.map((g,i)=>'<li class="rcl gap" data-i="'+i+'">'+(R.pics&&R.pics[g.k]?'<img alt="صورة سطر لم يُحسب" src="'+R.pics[g.k]+'">':'')+'<div class="rcr"><input class="n" inputmode="decimal" placeholder="السعر" aria-label="سعر السطر الناقص" value="'+(g.v>0?g.v.toFixed(2):'')+'"><button data-a="add" class="gAdd">أضف</button><button data-a="no" class="gAdd">ليس منتجًا</button></div></li>').join('')+'</ul>':'';
  $('rcList').innerHTML=L.map((l,i)=>{const s=l.note==='disc'?['','خصم']:!l.item?(none?['','']:['bad','ليس في '+inBag]):l.note==='diff'?['bad','في '+inBag+' '+fmt(l.item.price*(l.used||1))]:['ok','مطابق'];
-  return'<li class="rcl" data-i="'+i+'">'+(R.pics&&R.pics[l.k]?'<img alt="صورة السطر '+(i+1)+' من الفاتورة" src="'+R.pics[l.k]+'">':'')+'<div class="rcr"><span class="n">'+(i+1)+'</span><span class="rcn">'+esc(l.item?l.item.name||'منتج':l.note==='disc'?'خصم':'سطر '+(i+1))+(l.qty>1?' ×'+l.qty:'')+'<small class="'+s[0]+'">'+s[1]+(l.fixed?' · صُحّح من الكمية × السعر':l.c<70&&!okSum?' · قراءة غير واضحة':'')+'</small></span><input class="n" inputmode="decimal" aria-label="سعر السطر '+(i+1)+'" value="'+l.v.toFixed(2)+'"><button data-a="x" aria-label="احذف السطر '+(i+1)+'">×</button></div></li>'}).join('')+
-  miss.map(o=>'<li class="rcl"><div class="rcr"><span>—</span><span class="rcn">'+esc(o.i.name||'منتج')+(o.q>1?' ×'+o.q:'')+'<small class="bad">في '+inBag+' وليس في الفاتورة</small></span><b class="n">'+fmt(o.i.price*o.q)+'</b></div></li>').join('');
+  return'<li class="rcl" data-i="'+i+'">'+(R.pics&&R.pics[l.k]?'<img alt="صورة السطر '+(i+1)+' من الفاتورة" src="'+R.pics[l.k]+'">':'')+'<div class="rcr"><span class="n">'+(i+1)+'</span><span class="rcn">'+esc(l.item?l.item.name||'منتج':l.note==='disc'?'خصم':'سطر '+(i+1))+(l.qty>1?' ×'+l.qty:'')+'<small class="'+s[0]+'">'+s[1]+(l.found?' · استُنتج من الإجمالي، تأكد منه':l.fixed?' · صُحّح من الكمية × السعر':l.c<70&&!okSum?' · قراءة غير واضحة':'')+'</small></span><input class="n" inputmode="decimal" aria-label="سعر السطر '+(i+1)+'" value="'+l.v.toFixed(2)+'"><button data-a="x" aria-label="احذف السطر '+(i+1)+'">×</button></div></li>'}).join('')+
+  miss.map(o=>'<li class="rcl"><div class="rcr"><span>—</span><span class="rcn">'+esc(o.i.name||'منتج')+(o.q>1?' ×'+o.q:'')+'<small class="bad">'+(okSum?'في '+inBag+' وليس في الفاتورة':'لم يظهر فيما قُرئ من الفاتورة')+'</small></span><b class="n">'+fmt(o.i.price*o.q)+'</b></div></li>').join('');
  $('rcFoot').hidden=false;$('rcAdd').hidden=!extra;$('rcSort').hidden=none;$('rcUse').hidden=!x||okCart;
  $('rcSort').textContent=x?'رتّب المشوار مثل الفاتورة':'رتّب السلة مثل الفاتورة';$('rcAdd').textContent=none?'احفظ أسعار الفاتورة في المشوار':'أضف الناقص إلى '+inBag;
  $('rcPhoto').hidden=!R.photo;if(R.photo&&$('rcImg').getAttribute('src')!==R.photo)$('rcImg').src=R.photo;
+ const mark=(l,c)=>l.yb?'<i class="'+c+'" style="top:'+l.ya*100+'%;height:'+(l.yb-l.ya)*100+'%"></i>':'';$('rcMarks').innerHTML=L.map(l=>mark(l,'got')).join('')+gaps.map(g=>mark(g,'lost')).join('');
+ $('rcPhoto').open=R.show??!okSum;
 }
-$('rcList').onchange=e=>{const l=R&&R.lines[e.target.closest('li').dataset.i];if(!l)return;const neg=/^\s*[-−]/.test(e.target.value),v=num(e.target.value);if(!(v>=0))return renderReceipt();l.v=neg?-v:v;l.unit=l.v/l.qty;l.c=100;l.fixed=false;renderReceipt()};
+/* add a line where it stands on the receipt */
+function addLine(v,at={}){const l={v,unit:v,qty:1,c:100,code:'',ya:at.ya,yb:at.yb,k:at.k};let i=R.lines.length;if(l.ya!==undefined){const j=R.lines.findIndex(q=>q.ya>l.ya);if(j>=0)i=j}R.lines.splice(i,0,l);renderReceipt()}
+$('rcGaps').onclick=e=>{const b=e.target.closest('button');if(!b||!R)return;const li=b.closest('li'),i=+li.dataset.i,g=R.gaps[i];if(b.dataset.a==='no'){R.gaps.splice(i,1);return renderReceipt()}const inp=li.querySelector('input'),v=num(inp.value);if(!(v>0))return inp.focus();R.gaps.splice(i,1);addLine(v,g)};
+$('rcGaps').onchange=e=>{const g=R&&R.gaps[e.target.closest('li').dataset.i],v=num(e.target.value);if(g)g.v=v>0?v:0};
+$('rcPhoto').ontoggle=()=>{if(R)R.show=$('rcPhoto').open};
+const askLine=async at=>{const r=R,v=await ask('سعر السطر الناقص','اكتب إجمالي السطر كما في الفاتورة','');if(v===null||R!==r)return;const p=num(v);if(p>0)addLine(p,at)};
+$('rcView').onclick=e=>{if(!R)return;const b=$('rcImg').getBoundingClientRect(),y=(e.clientY-b.top)/b.height;askLine({ya:Math.max(0,y-.008),yb:Math.min(1,y+.008)})};
+$('rcNew').onclick=()=>{if(R)askLine()};
+$('rcList').onchange=e=>{const l=R&&R.lines[e.target.closest('li').dataset.i];if(!l)return;const neg=/^\s*[-−]/.test(e.target.value),v=num(e.target.value);if(!(v>=0))return renderReceipt();l.v=neg?-v:v;l.unit=l.v/l.qty;l.c=100;l.fixed=l.found=false;renderReceipt()};
 $('rcList').onclick=e=>{const b=e.target.closest('button[data-a=x]');if(!b||!R)return;R.lines.splice(+b.closest('li').dataset.i,1);renderReceipt()};
 $('rcTot').onclick=async()=>{const v=await ask('إجمالي الفاتورة','اكتب الإجمالي المطبوع في الفاتورة',R.total.toFixed(2));if(v===null)return;const p=num(v);if(p>0){R.total=p;renderReceipt()}};
 /* cart in the order of the receipt; what is not on it stays at the end */
