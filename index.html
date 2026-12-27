@@ -501,11 +501,11 @@ async function loop(){
     if(code){if(code!==lastCode||now-lastSeen>2500){lastCode=code;lastSeen=now;await onCode(code,box)}lastSeen=Date.now()}
    }else{
     const q=await readPrice(false).catch(()=>null),p=q&&q.sure?q.v:null;
-    if(p===null){lockPrice=null;prevRead=null;status('وجّه الكاميرا على رقم السعر داخل المربع')}
+    const f=p===null||prevRead===p?await findCode():null;
+    if(f&&scaleValue(f.code)){lockPrice=p;prevRead=null;if(f.code!==lastCode||Date.now()-lastSeen>2500){lastCode=f.code;await onCode(f.code,f.box)}lastSeen=Date.now()} /* scale label: the price in view may be per kg, let its barcode decide */
+    else if(p===null){lockPrice=null;prevRead=null;status('وجّه الكاميرا على رقم السعر داخل المربع')}
     else if(p!==lockPrice){
-     const f=prevRead===p?await findCode():null;
-     if(f&&scaleValue(f.code)){lockPrice=p;prevRead=null;if(f.code!==lastCode||Date.now()-lastSeen>2500){lastCode=f.code;await onCode(f.code,f.box)}lastSeen=Date.now()} /* scale label: this may be the price per kg */
-     else if(prevRead===p){addItem('',p,1);beep();flash(fmt(p)+' ريال');lockPrice=p;prevRead=null;status('أُضيف <b class="n">'+fmt(p)+'</b> — أبعد الكاميرا ثم وجّهها على السعر التالي');toast('أُضيف '+fmt(p)+' ريال',true)}
+     if(prevRead===p){addItem('',p,1);beep();flash(fmt(p)+' ريال');lockPrice=p;prevRead=null;status('أُضيف <b class="n">'+fmt(p)+'</b> — أبعد الكاميرا ثم وجّهها على السعر التالي');toast('أُضيف '+fmt(p)+' ريال',true)}
      else{prevRead=p;status('يتأكد من السعر <b class="n">'+fmt(p)+'</b>…')}
     }
    }
