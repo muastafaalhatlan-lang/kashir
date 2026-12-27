@@ -295,9 +295,94 @@ function pickPrice(d){
  }
  return null;
 }
+/* the riyal sign (and the word ريال) ruins OCR of the number beside it, so cut the digits out first and read them alone */
+const RIYAL=(()=>{const c=document.createElement('canvas');c.width=c.height=24;const x=c.getContext('2d');x.scale(24/1124,24/1256);x.translate(-50,-6);
+ x.fill(new Path2D('M750 1119C730 1163 716 1211 711 1262L1136 1172C1156 1127 1169 1079 1174 1028ZM1136 901C1156 857 1169 809 1174 758L843 828V693L1136 631C1156 587 1169 538 1174 488L843 558V72C793 100 748 138 711 183V586L579 614V6C528 34 483 72 447 117V642L151 705C131 750 117 798 112 849L447 777V948L88 1024C68 1068 55 1117 50 1167L425 1088C456 1081 482 1063 499 1038L568 936C575 926 579 913 579 899V749L711 721V992Z'));
+ const a=x.getImageData(0,0,24,24).data;return Float32Array.from({length:576},(_,i)=>a[i*4+3]/255)})();
+/* connected dark shapes in the cleaned image */
+function shapes(c){
+ const W=c.width,H=c.height,a=c.getContext('2d').getImageData(0,0,W,H).data,L=new Int32Array(W*H),out=[];
+ for(let s=0;s<L.length;s++){if(L[s]||a[s*4])continue;
+  const id=out.length+1,q=[s];L[s]=id;let n=0,x0=W,y0=H,x1=0,y1=0;
+  while(q.length){const j=q.pop(),x=j%W,y=(j-x)/W;n++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+   for(let dy=-1;dy<2;dy++)for(let dx=-1;dx<2;dx++){const X=x+dx,Y=y+dy,k=Y*W+X;if(X>=0&&X<W&&Y>=0&&Y<H&&!L[k]&&!a[k*4]){L[k]=id;q.push(k)}}}
+  out.push({id,n,x0,y0,x1:x1+1,y1:y1+1,w:x1+1-x0,h:y1+1-y0});
+ }
+ return{W,H,L,out};
+}
+function isRiyal(m,s){
+ const r=s.w/s.h;if(s.riyal!==undefined)return s.riyal;if(r<.7||r>1.15||s.h<12)return s.riyal=false;
+ const g=new Float32Array(576),n=new Float32Array(576);
+ for(let y=0;y<Math.max(s.h,24);y++)for(let x=0;x<Math.max(s.w,24);x++){const fx=x/Math.max(s.w,24),fy=y/Math.max(s.h,24),k=(fy*24|0)*24+(fx*24|0);n[k]++;if(m.L[(s.y0+(fy*s.h|0))*m.W+s.x0+(fx*s.w|0)]===s.id)g[k]++}
+ let ab=0,aa=0,bb=0,ma=0,mb=0;for(let i=0;i<576;i++){g[i]/=n[i];ma+=g[i]/576;mb+=RIYAL[i]/576}
+ for(let i=0;i<576;i++){const p=g[i]-ma,q=RIYAL[i]-mb;ab+=p*q;aa+=p*p;bb+=q*q}
+ return s.riyal=ab/Math.sqrt(aa*bb||1)>.5;
+}
+/* decimal point: a small mark on the baseline between two digits */
+const point=(m,h,l,r)=>m.out.find(s=>s.n>=3&&s.h<h*.36&&s.w<h*.32&&s.x0>=l.x1-h*.08&&s.x1<=r.x0+h*.08&&s.y0>l.y1-h*.32&&s.y1<l.y1+h*.25);
+/* rows of equal-height shapes that can be a price, most likely first */
+function priceRows(m){
+ const big=m.out.filter(s=>s.h>=m.H*.05&&s.h>=14&&s.h<m.H*.8&&s.w<s.h*2.2&&s.w>s.h*.1),used=new Set(),rows=[];
+ for(const seed of [...big].sort((a,b)=>b.h-a.h)){
+  if(used.has(seed)||isRiyal(m,seed))continue;
+  const h=seed.h,near=(a,b)=>{const t=h*.1+Math.abs(a.x0-b.x0)*.12;return Math.abs(a.y1-b.y1)<t&&Math.abs(a.y0-b.y0)<t&&Math.abs(a.h-b.h)<h*.16};
+  const joined=(l,r)=>{const g=r.x0-l.x1;if(g<h*.6)return true;const p=g<h*1.3&&point(m,h,l,r);return !!p&&p.h<h*.3&&p.w<h*.28&&Math.abs((p.x0-l.x1)-(r.x0-p.x1))<h*.3};
+  const row=[seed],free=big.filter(s=>s!==seed&&!used.has(s)&&!isRiyal(m,s)).sort((a,b)=>a.x0-b.x0);
+  for(const s of free)if(s.x0>=seed.x1-h*.1){const l=row[row.length-1];if(joined(l,s)&&near(s,l))row.push(s)}
+  for(const s of free.reverse())if(s.x1<=seed.x0+h*.1){const f=row[0];if(joined(s,f)&&near(s,f))row.unshift(s)}
+  row.forEach(s=>used.add(s));
+  if(row.length>8)continue;
+  const a=row[0],z=row[row.length-1];
+  const sign=m.out.some(s=>s.h>h*.4&&s.h<h*1.6&&s.y0<a.y1&&s.y1>a.y0&&(s.x0>=z.x1-2&&s.x0-z.x1<h*1.6||s.x1<=a.x0+2&&a.x0-s.x1<h*1.3)&&isRiyal(m,s));
+  /* something digit-like next to the row that is not part of it: the number may be incomplete */
+  const side=(lo,hi,left)=>m.out.some(s=>!row.includes(s)&&s.h>h*lo&&s.h<h*hi&&s.w<h*1.3&&s.y0<a.y1-h*.3&&s.y1>a.y0+h*.3&&(!left&&s.x0>=z.x1-2&&s.x0-z.x1<h*1.3||s.x1<=a.x0+2&&a.x0-s.x1<h*.8)&&!isRiyal(m,s));
+  rows.push({row,h,sign,cutOff:side(.82,1.2,true),crowded:side(.4,1.4)});
+ }
+ return rows.sort((a,b)=>b.h*(b.sign?2:1)-a.h*(a.sign?2:1)).slice(0,3);
+}
+/* draw only the given shapes, enlarged on white, and read them as one line of digits */
+async function readDigits(w,m,row){
+ const x0=Math.min(...row.map(s=>s.x0)),y0=Math.min(...row.map(s=>s.y0)),x1=Math.max(...row.map(s=>s.x1)),y1=Math.max(...row.map(s=>s.y1)),cw=x1-x0,ch=y1-y0,ids=new Set(row.map(s=>s.id));
+ const t=document.createElement('canvas');t.width=cw;t.height=ch;const tx=t.getContext('2d'),d=tx.createImageData(cw,ch);
+ for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){const i=(y*cw+x)*4,v=ids.has(m.L[(y+y0)*m.W+x+x0])?0:255;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=255}
+ tx.putImageData(d,0,0);
+ const k=48/ch,c=document.createElement('canvas');c.width=Math.round(cw*k)+48;c.height=96;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,96);x.imageSmoothingQuality='high';x.drawImage(t,24,24,cw*k,48);
+ const r=await w.recognize(c,{},{blocks:true,text:true}),sy=words(r.data).flatMap(q=>q.symbols||[]).filter(q=>/\d/.test(q.text));
+ return{t:sy.map(q=>q.text).join(''),c:sy.length?Math.min(...sy.map(q=>q.confidence)):0};
+}
+async function readRow(w,m,{row,h,sign,cutOff,crowded}){
+ let best=null;
+ /* whole row first, then without what a wide gap separates from it (SR, ريال …) */
+ const cuts=[row],at=row.findIndex((s,i)=>i&&point(m,h,row[i-1],s));
+ if(at>0&&row.length-at>2)cuts.push(row.slice(0,at+2)); /* a price has two decimals at most: what follows them is ريال or SR */
+ const gaps=row.slice(1).map((s,i)=>({i:i+1,g:s.x0-row[i].x1})).filter(g=>g.g>h*.18&&!point(m,h,row[g.i-1],row[g.i])).sort((a,b)=>b.g-a.g).slice(0,2);
+ for(const g of gaps)cuts.push(row.slice(g.i),row.slice(0,g.i));
+ for(const r of cuts){
+  const a=r[0],z=r[r.length-1];
+  let dot=0,mark=null;for(let i=1;i<r.length;i++){const p=point(m,h,r[i-1],r[i]);if(p){dot=i;mark=p}}
+  /* small halalas raised beside the number */
+  const sup=dot?[]:m.out.filter(s=>s.h>h*.25&&s.h<h*.8&&s.w<s.h&&s.w>s.h*.15&&s.x0>=z.x1-h*.05&&s.x1<z.x1+h*1.5&&s.y0>z.y0-h*.2&&s.y0<z.y0+h*.35&&!isRiyal(m,s)).sort((p,q)=>p.x0-q.x0);
+  const q=await readDigits(w,m,mark?[...r,mark]:r);if(q.t.length!==r.length||q.c<60)continue;
+  let t=q.t,c=q.c;
+  if(dot){if(r.length-dot>2)continue;t=t.slice(0,dot)+'.'+t.slice(dot)}
+  else if(sup.length===2&&Math.abs(sup[0].h-sup[1].h)<h*.1){const u=await readDigits(w,m,sup);if(u.t.length===2&&u.c>=60){t+='.'+u.t;c=Math.min(c,u.c)}}
+  const v=parseFloat(t),dec=t.includes('.');
+  if(!(v>=.25&&v<=5000)||(!dec&&t.length>=4))continue;
+  /* a whole number is trusted only when the riyal sign is beside it */
+  const p={v,sure:c>=80&&(dec?!cutOff&&t.split('.')[1].length===2:sign&&r===row&&!crowded&&!sup.length)};
+  /* what was cut away must not be digits itself (after two decimals it cannot be) */
+  if(p.sure&&r!==row)for(const s of row.filter(s=>!r.includes(s)&&!(dot&&r.length-dot===2&&s.x0>=z.x1))){if(s.w<h*.5){p.sure=false;break}const u=await readDigits(w,m,[s]);if(u.t.length===1&&u.c>=60){p.sure=false;break}}
+  if(p.sure)return p;best=best||p;
+ }
+ return best;
+}
 async function readPrice(whole,mask){
  const w=await getOcr();let best=null;
- for(const [H,inv] of [[320,0],[480,0],[320,1]]){const c=grab(whole,H,mask,inv);if(!c)return null;const r=await w.recognize(c,{},{blocks:true,text:true});const p=pickPrice(r.data);if(p&&p.sure)return p;if(p&&!best)best=p}
+ await w.setParameters({tessedit_pageseg_mode:'7'});
+ try{for(const inv of [0,1]){const c=grab(whole,480,mask,inv);if(!c)return null;const m=shapes(c);for(const r of priceRows(m)){const p=await readRow(w,m,r);if(p&&p.sure)return p;if(p&&!best)best=p}}}
+ finally{await w.setParameters({tessedit_pageseg_mode:'11'})}
+ /* last resort: whole picture at once. The riyal sign can turn into a digit here, so never trust it without asking */
+ for(const [H,inv] of [[320,0],[480,0],[320,1]]){const c=grab(whole,H,mask,inv);if(!c)return null;const r=await w.recognize(c,{},{blocks:true,text:true});const p=pickPrice(r.data);if(p)return best||{v:p.v,sure:false}}
  return best;
 }
 
