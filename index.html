@@ -78,6 +78,14 @@ ul{list-style:none;margin:0;padding:0}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;display:flex;gap:12px;align-items:center;z-index:9;max-width:calc(100% - 32px)}
 .toast[hidden]{display:none}
 .toast button{min-height:36px;padding:4px 12px;background:transparent;color:var(--acc);border-color:var(--acc)}
+.rcv{padding:10px 12px;border-radius:12px;margin-bottom:8px;border:1px solid var(--line)}
+.rcv.ok{border-color:var(--ok);background:#1fbf6518}.rcv.bad{border-color:#d33;background:#dd333314}
+.rcl{padding:10px 0;border-bottom:1px solid var(--line)}
+.rcl img{display:block;width:100%;border-radius:6px;background:#fff}
+.rcr{display:flex;gap:8px;align-items:center;margin-top:6px}
+.rcr input{width:104px;flex:none}.rcr button{width:44px;padding:0;flex:none}
+.rcn{flex:1;min-width:0;overflow-wrap:anywhere}.rcn small{display:block;font-size:13px;color:var(--mut)}.rcn small.bad{color:#d33}.rcn small.ok{color:var(--ok)}
+.foot[hidden],.foot button[hidden]{display:none}
 dialog{border:0;border-radius:18px;background:var(--card);color:var(--ink);padding:18px;max-width:min(420px,92vw)}
 dialog::backdrop{background:#0008}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -137,6 +145,14 @@ dialog::backdrop{background:#0008}
  <button id="doneBtn" class="pri">انتهيت — احفظ المشوار</button>
  <button id="clrBtn">تفريغ السلة</button>
 </div>
+<button id="rcBtn" style="width:100%;margin-top:8px">صوّر الفاتورة وراجعها</button>
+<input type="file" id="rcFile" accept="image/*" hidden>
+<section class="panel" id="rc" hidden aria-label="مراجعة الفاتورة">
+ <div id="rcSum" role="status"></div>
+ <ul id="rcList"></ul>
+ <div class="foot" id="rcFoot" hidden><button id="rcSort" class="pri">رتّب السلة مثل الفاتورة</button><button id="rcAdd">أضف الناقص للسلة</button><button id="rcTot">عدّل الإجمالي</button></div>
+ <div class="foot"><button id="rcClose">إغلاق</button></div>
+</section>
 
 <h2>استهلاكي</h2>
 <div class="month" id="month"></div>
@@ -168,7 +184,7 @@ try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 const hist=[];let lastNew=null;
 const saveLocal=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const snap=()=>{hist.push(JSON.stringify({cart:S.cart,budget:S.budget}));if(hist.length>60)hist.shift()};
-const commit=()=>{saveLocal();render()};
+const commit=()=>{saveLocal();render();renderReceipt()};
 const total=()=>S.cart.reduce((a,i)=>a+i.price*i.qty,0);
 const count=()=>S.cart.reduce((a,i)=>a+i.qty,0);
 
@@ -514,6 +530,123 @@ async function loop(){
  }
  setTimeout(loop,mode==='bar'?180:400);
 }
+
+/* ===== receipt: photo -> lines -> check the sum -> compare with the cart ===== */
+const cents=v=>Math.round(v*100);
+const same=(a,b)=>Math.abs(cents(a)-cents(b))<=1;
+/* even out light and shadow, straighten small tilt */
+function cleanReceipt(img){
+ const w0=img.naturalWidth,h0=img.naturalHeight,k=Math.min(1700/w0,Math.sqrt(9e6/(w0*h0))),W=Math.round(w0*k),H=Math.round(h0*k);
+ const src=document.createElement('canvas');src.width=W;src.height=H;const x=src.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(img,0,0,W,H);
+ const flat=c=>{const w=c.width,h=c.height,X=c.getContext('2d'),d=X.getImageData(0,0,w,h),a=d.data,g=new Uint8Array(w*h),I=new Float64Array((w+1)*(h+1));
+  for(let j=0;j<g.length;j++)g[j]=.3*a[j*4]+.59*a[j*4+1]+.11*a[j*4+2];
+  for(let y=0;y<h;y++){let s=0;for(let i=0;i<w;i++){s+=g[y*w+i];I[(y+1)*(w+1)+i+1]=I[y*(w+1)+i+1]+s}}
+  const R=Math.round(w/45);
+  for(let y=0;y<h;y++)for(let i=0;i<w;i++){const x0=Math.max(0,i-R),x1=Math.min(w,i+R+1),y0=Math.max(0,y-R),y1=Math.min(h,y+R+1),m=(I[y1*(w+1)+x1]-I[y0*(w+1)+x1]-I[y1*(w+1)+x0]+I[y0*(w+1)+x0])/((x1-x0)*(y1-y0));
+   const v=Math.max(0,Math.min(255,(g[y*w+i]/(m+1)-.55)*255/.35)),j=(y*w+i)*4;a[j]=a[j+1]=a[j+2]=v;a[j+3]=255}
+  X.putImageData(d,0,0);return c};
+ flat(src);
+ /* tilt: the angle at which text rows separate best */
+ const s=document.createElement('canvas');s.width=400;s.height=Math.round(400*H/W);const sx=s.getContext('2d',{willReadFrequently:true});sx.drawImage(src,0,0,s.width,s.height);
+ const p=sx.getImageData(0,0,s.width,s.height).data,pts=[];for(let y=0;y<s.height;y++)for(let i=0;i<400;i++){const v=255-p[(y*400+i)*4];if(v>70)pts.push([i-200,y,v])}
+ let bestA=0,bestS=-1;for(let A=-8;A<=8;A+=.5){const t=Math.tan(A*Math.PI/180),r=new Float64Array(s.height+80);for(const[i,y,v]of pts){const q=Math.round(y-i*t)+40;if(q>=0&&q<r.length)r[q]+=v}let e=0;for(let j=1;j<r.length;j++)e+=(r[j]-r[j-1])**2;if(e>bestS){bestS=e;bestA=A}}
+ if(!bestA)return src;
+ const o=document.createElement('canvas');o.width=W;o.height=H;const X=o.getContext('2d');X.fillStyle='#fff';X.fillRect(0,0,W,H);X.translate(W/2,H/2);X.rotate(-bestA*Math.PI/180);X.drawImage(src,-W/2,-H/2);return o;
+}
+/* OCR words -> rows of numbers */
+function receiptRows(d){
+ const ws=words(d).map(w=>({t:w.text,b:w.bbox,c:w.confidence,m:(w.bbox.y0+w.bbox.y1)/2})).filter(w=>w.t.trim()).sort((a,b)=>a.m-b.m),rows=[];
+ for(const w of ws){const h=w.b.y1-w.b.y0,r=rows.slice(-4).filter(r=>Math.abs(r.m-w.m)<Math.max(8,Math.min(h,r.h)*.5)).sort((a,b)=>Math.abs(a.m-w.m)-Math.abs(b.m-w.m))[0];
+  if(r){r.w.push(w);r.m=r.w.reduce((a,q)=>a+q.m,0)/r.w.length;r.h=Math.max(r.h,h)}else rows.push({w:[w],m:w.m,h})}
+ rows.sort((a,b)=>a.m-b.m);
+ return rows.map(r=>{r.w.sort((a,b)=>a.b.x0-b.b.x0);
+  const text=r.w.map(w=>w.t).join(' '),money=[],ints=[];let code='';
+  for(let i=0;i<r.w.length;i++){const w=r.w[i];let t=norm2(w.t),x1=w.b.x1,c=w.c;
+   const nx=r.w[i+1];if(nx&&/^\d{1,4}[.]?$/.test(t)&&/^[.]?\d{2}$/.test(norm2(nx.t))&&(/[.]$/.test(t)||/^[.]/.test(norm2(nx.t)))&&nx.b.x0-w.b.x1<r.h){t=t.replace('.','')+'.'+norm2(nx.t).replace('.','');x1=nx.b.x1;c=Math.min(c,nx.c);i++}
+   let q;if(q=t.match(/^[^\d-]{0,4}(-?)(\d{1,5})\.(\d{2})(-?)[^\d]{0,4}$/))money.push({v:(q[1]||q[4]?-1:1)*(+q[2]+ +q[3]/100),x0:w.b.x0,x1,c});
+   else if(/^\d{12,14}$/.test(t)||/^\d{8}$/.test(t))code=t;
+   else if(q=t.match(/^[x*]?(\d{1,3}(?:\.\d{3})?)[x*]?$/i))ints.push(+q[1])}
+  const sure=r.w.filter(w=>w.c>40&&/[\da-z]/i.test(w.t));
+  return{x0:Math.min(...sure.map(w=>w.b.x0)),x1:Math.max(...sure.map(w=>w.b.x1)),y0:Math.min(...r.w.map(w=>w.b.y0)),y1:Math.max(...r.w.map(w=>w.b.y1)),text,money,ints,code}});
+}
+const norm2=s=>s.replace(/[٠-٩]/g,d=>AR.indexOf(d)).replace(/[٫,]/g,'.').replace(/[–—−]/g,'-').replace(/×/g,'x');
+/* find the column whose amounts add up to an amount printed below them: that proves both the items and the total */
+function readLines(rows,W){
+ const all=[];rows.forEach((r,ri)=>r.money.forEach(m=>all.push({...m,ri})));
+ if(!all.length)return null;
+ const isTotal=r=>/tota|net|amoun|due|اجمالي|إجمالي|المجموع/i.test(r.text)&&!/item|qty/i.test(r.text),cols=[];
+ for(const m of all){for(const side of ['x1','x0']){let c=cols.find(c=>c.side===side&&Math.abs(c.x-m[side])<W*.03);if(!c)cols.push(c={side,x:m[side],a:[]});if(!c.a.some(q=>q.ri===m.ri))c.a.push(m)}}
+ let best=null;
+ for(const c of cols)for(let s=0;s<Math.min(3,c.a.length);s++){let sum=0;
+  for(let k=s;k<c.a.length;k++){sum+=c.a[k].v;const n=k-s+1,after=all.filter(m=>m.ri>c.a[k].ri);
+   const T=after.find(m=>same(m.v,sum));if(!T||sum<=0)continue;
+   if(c.a[k+1]&&c.a[k+1].ri<T.ri||c.a.length-k>7)continue; /* the total comes right after the last item, with only a few lines below it */
+   if(n===1&&!isTotal(rows[T.ri]))continue;
+   const more=after.filter(m=>m.ri>=T.ri&&same(m.v,sum*1.15)&&after.some(q=>same(q.v,sum*.15)))[0]; /* VAT added at the end */
+   const sc=n*2-s*3+(isTotal(rows[T.ri])?1:0);if(!best||sc>best.sc)best={sc,items:c.a.slice(s,k+1),total:more?more.v:T.v,vat:more?more.v-T.v:0,ok:true}}}
+ if(!best){ /* does not add up: take the last word TOTAL (or the largest amount) and the fullest column above it */
+  const after=all.filter(m=>isTotal(rows[m.ri])),T=(after.length?after:all).reduce((a,m)=>m.v>a.v?m:a);
+  const c=cols.map(c=>c.a.filter(m=>m.ri<T.ri&&!isTotal(rows[m.ri]))).sort((a,b)=>b.length-a.length||b.reduce((t,m)=>t+m.v,0)-a.reduce((t,m)=>t+m.v,0))[0]||[];
+  best={items:c,total:T.v,vat:0,ok:false};
+ }
+ const tax=m=>/\bvat\b|\btax\b|ضريب/i.test(rows[m.ri].text)&&!rows[m.ri].ints.includes(1);
+ while(best.items.length>1&&tax(best.items[best.items.length-1]))best.vat+=best.items.pop().v;
+ const lines=best.items.map(m=>{const r=rows[m.ri],pv=rows[m.ri-1],nx=rows[m.ri+1],l={v:m.v,c:m.c,x0:Math.min(r.x0,m.x0),x1:Math.max(r.x1,m.x1),y0:r.y0,y1:r.y1,code:r.code||pv&&!pv.money.length&&pv.code||nx&&!nx.money.length&&nx.code||'',qty:1,unit:m.v};
+  for(const u of r.money)if(u.x0!==m.x0)for(const q of r.ints)if(q>0&&same(q*u.v,m.v)&&!(l.unit!==m.v)){if(Number.isInteger(q)){l.qty=q;l.unit=u.v}l.good=true}
+  if(!l.good)for(const u of r.money)if(u.x0!==m.x0)for(const q of r.ints)if(q>0&&u.v>0)l.alt=[...(l.alt||[]),Math.round(q*u.v*100)/100];
+  return l});
+ /* one misread amount: quantity x price tells what it should be */
+ if(!best.ok){const d=best.total-lines.reduce((t,l)=>t+l.v,0);for(const l of lines){const a=(l.alt||[]).find(a=>same(a-l.v,d));if(a!==undefined){l.v=a;l.unit=a;l.fixed=true;break}}}
+ return{lines,total:best.total,vat:best.vat};
+}
+/* pair every receipt line with a cart item */
+function pairLines(lines,cart){
+ const left=cart.map(i=>({i,q:i.qty}));lines.forEach(l=>{l.item=null;l.note=l.v<0?'disc':''});
+ const pass=f=>lines.forEach(l=>{if(l.item||l.v<=0)return;const o=left.find(o=>o.q>0&&f(l,o));if(!o)return;l.item=o.i;const n=same(o.i.price*o.q,l.v)?o.q:Math.max(1,l.qty);l.note=same(o.i.price*n,l.v)?'':'diff';l.used=n;o.q-=n});
+ const code=(a,b)=>a&&b&&a.replace(/^0+/,'')===b.replace(/^0+/,'');
+ pass((l,o)=>code(l.code,o.i.code)&&(same(l.v,o.i.price*o.q)||same(l.unit,o.i.price)));
+ pass((l,o)=>code(l.code,o.i.code));
+ pass((l,o)=>same(l.v,o.i.price*o.q));
+ pass((l,o)=>same(l.unit,o.i.price)||same(l.v,o.i.price));
+ return left.filter(o=>o.q>0);
+}
+let R=null;
+$('rcBtn').onclick=()=>$('rcFile').click();
+$('rcFile').onchange=async e=>{
+ const f=e.target.files[0];e.target.value='';if(!f)return;
+ const box=$('rc'),say=t=>{$('rcSum').innerHTML='<b>'+t+'</b>'};box.hidden=false;$('rcList').innerHTML='';$('rcFoot').hidden=true;say('يجهّز صورة الفاتورة…');box.scrollIntoView({block:'start'});
+ const url=URL.createObjectURL(f);let w=null;
+ try{
+  const img=new Image();img.src=url;await img.decode();const c=cleanReceipt(img);
+  say('يقرأ الأسعار… (قد يأخذ نصف دقيقة)');
+  w=await Tesseract.createWorker('eng');await w.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
+  const d=(await w.recognize(c,{},{blocks:true,text:true})).data,r=readLines(receiptRows(d),c.width);
+  if(!r||!r.lines.length){R=null;say('ما ظهرت أسعار في الصورة. افرد الفاتورة، وقرّب الكاميرا حتى تملأ الفاتورة الشاشة، ثم أعد التصوير.');return}
+  const X0=Math.max(0,Math.min(...r.lines.map(l=>l.x0))-25),X1=Math.min(c.width,Math.max(...r.lines.map(l=>l.x1))+25),cw=X1-X0;
+  for(const l of r.lines){const p=Math.round((l.y1-l.y0)*.35),t=document.createElement('canvas'),y=Math.max(0,l.y0-p),h=l.y1-l.y0+2*p;t.width=720;t.height=Math.max(20,Math.round(h*720/cw));t.getContext('2d').drawImage(c,X0,y,cw,h,0,0,720,t.height);l.pic=t.toDataURL('image/jpeg',.6)}
+  R=r;renderReceipt();
+ }catch(err){R=null;say('تعذّرت قراءة الصورة. تأكد من الاتصال بالإنترنت ثم حاول مرة ثانية.')}
+ finally{URL.revokeObjectURL(url);if(w)w.terminate()}
+};
+function renderReceipt(){
+ if(!R)return;
+ const L=R.lines,miss=pairLines(L,S.cart),sum=L.reduce((t,l)=>t+l.v,0)+(R.vat||0),okSum=same(sum,R.total),t=total(),okCart=same(t,R.total),n=v=>'<b class="n">'+fmt(v)+'</b>';
+ const extra=L.filter(l=>!l.item&&l.v>0).length;
+ $('rcSum').innerHTML='<div class="rcv '+(okSum?'ok':'bad')+'">'+(okSum?'✓ حساب الفاتورة صحيح: مجموع الأسطر يساوي الإجمالي '+n(R.total):'✗ مجموع الأسطر '+n(sum)+' والإجمالي المطبوع '+n(R.total)+' — الفرق '+n(Math.abs(sum-R.total))+'. قارن كل سعر بصورة سطره وصحّحه؛ إن طابقت كلها فالخطأ في الفاتورة.')+'</div>'+(R.vat?'<div class="small">يشمل ضريبة مضافة '+fmt(R.vat)+'</div>':'')+
+  '<div class="rcv '+(okCart&&!extra&&!miss.length?'ok':'bad')+'">'+(okCart&&!extra&&!miss.length?'✓ الفاتورة مطابقة لسلتك':okCart?'الإجمالي مطابق لسلتك، لكن بعض الأسطر مختلفة':'سلتك '+n(t)+' — الفاتورة '+(R.total>t?'أكثر':'أقل')+' بـ '+n(Math.abs(R.total-t)))+'</div>';
+ $('rcList').innerHTML=L.map((l,i)=>{const s=l.note==='disc'?['','خصم']:!l.item?['bad','ليس في السلة']:l.note==='diff'?['bad','في السلة '+fmt(l.item.price*(l.used||1))]:['ok','مطابق'];
+  return'<li class="rcl" data-i="'+i+'"><img alt="صورة السطر '+(i+1)+' من الفاتورة" src="'+l.pic+'"><div class="rcr"><span class="n">'+(i+1)+'</span><span class="rcn">'+esc(l.item?l.item.name||'منتج':l.note==='disc'?'خصم':'سطر '+(i+1))+(l.qty>1?' ×'+l.qty:'')+'<small class="'+s[0]+'">'+s[1]+(l.fixed?' · صُحّح من الكمية × السعر':l.c<70&&!okSum?' · قراءة غير واضحة':'')+'</small></span><input class="n" inputmode="decimal" aria-label="سعر السطر '+(i+1)+'" value="'+l.v.toFixed(2)+'"><button data-a="x" aria-label="احذف السطر '+(i+1)+'">×</button></div></li>'}).join('')+
+  miss.map(o=>'<li class="rcl"><div class="rcr"><span>—</span><span class="rcn">'+esc(o.i.name||'منتج')+(o.q>1?' ×'+o.q:'')+'<small class="bad">في السلة وليس في الفاتورة</small></span><b class="n">'+fmt(o.i.price*o.q)+'</b></div></li>').join('');
+ $('rcFoot').hidden=false;$('rcAdd').hidden=!extra;
+}
+$('rcList').onchange=e=>{const l=R&&R.lines[e.target.closest('li').dataset.i];if(!l)return;const neg=/^\s*[-−]/.test(e.target.value),v=num(e.target.value);if(!(v>=0))return renderReceipt();l.v=neg?-v:v;l.unit=l.v/l.qty;l.c=100;l.fixed=false;renderReceipt()};
+$('rcList').onclick=e=>{const b=e.target.closest('button[data-a=x]');if(!b||!R)return;R.lines.splice(+b.closest('li').dataset.i,1);renderReceipt()};
+$('rcTot').onclick=async()=>{const v=await ask('إجمالي الفاتورة','اكتب الإجمالي المطبوع في الفاتورة',R.total.toFixed(2));if(v===null)return;const p=num(v);if(p>0){R.total=p;renderReceipt()}};
+/* cart in the order of the receipt; what is not on it stays at the end */
+function orderCart(){const at=i=>{const k=R.lines.findIndex(l=>l.item===i);return k<0?1e9:k};S.cart=S.cart.map((i,k)=>[i,at(i),k]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(x=>x[0])}
+$('rcSort').onclick=()=>{if(!R||!S.cart.length)return toast('السلة فاضية');snap();orderCart();commit();toast('رُتبت السلة مثل الفاتورة',true);$('list').scrollIntoView({block:'start'})};
+$('rcAdd').onclick=()=>{if(!R)return;snap();R.lines.forEach((l,k)=>{if(l.item||l.v<=0)return;const whole=same(l.unit*l.qty,l.v);l.item={id:uid(),name:'من الفاتورة — سطر '+(k+1),price:Math.round((whole?l.unit:l.v)*100)/100,qty:whole?l.qty:1,code:l.code||''};S.cart.push(l.item)});orderCart();commit();toast('أُضيف الناقص ورُتبت السلة',true)};
+$('rcClose').onclick=()=>{R=null;$('rc').hidden=true;$('rcList').innerHTML=''};
 
 if(!navigator.mediaDevices?.getUserMedia){$('go').disabled=true;$('startMsg').textContent='هذا المتصفح لا يدعم الكاميرا. افتح الصفحة في Safari أو Chrome.'}
 render();
