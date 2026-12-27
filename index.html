@@ -89,6 +89,9 @@ ul{list-style:none;margin:0;padding:0}
 dialog{border:0;border-radius:18px;background:var(--card);color:var(--ink);padding:18px;max-width:min(420px,92vw)}
 dialog::backdrop{background:#0008}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.trip{display:block!important}.tHead{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;width:100%;min-height:52px}.tHead:focus-visible{outline:3px solid currentColor;outline-offset:2px;border-radius:8px}.tHead>span:first-child{flex:1;min-width:0}.tHead>span:first-child>span{display:block}
+.tOk{color:light-dark(#0f7a3d,#4fd08a);font-size:14px}.tBad{color:light-dark(#c62828,#ff8a80);font-size:14px}.tBody ol{list-style:none;margin:8px 0;padding:0}.tBody ol li{display:flex;justify-content:space-between;gap:10px;padding:6px 0}
+#rcPhoto{margin-top:10px}#rcPhoto summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 </style>
 </head>
 <body>
@@ -150,7 +153,8 @@ dialog::backdrop{background:#0008}
 <section class="panel" id="rc" hidden aria-label="مراجعة الفاتورة">
  <div id="rcSum" role="status"></div>
  <ul id="rcList"></ul>
- <div class="foot" id="rcFoot" hidden><button id="rcSort" class="pri">رتّب السلة مثل الفاتورة</button><button id="rcAdd">أضف الناقص للسلة</button><button id="rcTot">عدّل الإجمالي</button></div>
+ <div class="foot" id="rcFoot" hidden><button id="rcSort" class="pri">رتّب السلة مثل الفاتورة</button><button id="rcAdd">أضف الناقص للسلة</button><button id="rcUse" hidden>اعتمد إجمالي الفاتورة للمشوار</button><button id="rcTot">عدّل الإجمالي</button></div>
+ <details id="rcPhoto" hidden><summary>صورة الفاتورة كاملة</summary><img id="rcImg" alt="صورة الفاتورة" style="width:100%;border-radius:10px;margin-top:8px"></details>
  <div class="foot"><button id="rcClose">إغلاق</button></div>
 </section>
 
@@ -183,7 +187,7 @@ let S={cart:[],budget:0,trips:[],memory:{}};
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 const hist=[];let lastNew=null;
 const saveLocal=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
-const snap=()=>{hist.push(JSON.stringify({cart:S.cart,budget:S.budget}));if(hist.length>60)hist.shift()};
+const snap=trips=>{hist.push(JSON.stringify({cart:S.cart,budget:S.budget,...(trips===true?{trips:S.trips}:{})}));if(hist.length>60)hist.shift()};
 const commit=()=>{saveLocal();render();renderReceipt()};
 const total=()=>S.cart.reduce((a,i)=>a+i.price*i.qty,0);
 const count=()=>S.cart.reduce((a,i)=>a+i.qty,0);
@@ -196,19 +200,27 @@ function render(){
  lastNew=null;
  const tr=[...S.trips].sort((a,b)=>b.at-a.at),mk=today().slice(0,7),mon=tr.filter(x=>x.date.startsWith(mk)),sum=mon.reduce((a,x)=>a+x.total,0);
  $('month').innerHTML='<div><span class="small">مجموع هذا الشهر</span><b class="n">'+fmt(sum)+'</b><span class="small">ريال في '+mon.length+' مشوار</span></div><div><span class="small">متوسط المشوار</span><b class="n">'+fmt(mon.length?sum/mon.length:0)+'</b><span class="small">ريال</span></div>';
- $('trips').innerHTML=tr.length?tr.slice(0,60).map(x=>'<li class="trip" data-id="'+esc(x.id)+'"><div><div>'+esc(x.date)+' — '+x.count+' قطعة</div><div class="small">'+esc((x.names||[]).slice(0,4).join('، '))+'</div></div><div style="display:flex;gap:6px;align-items:center"><b class="n">'+fmt(x.total)+'</b><button data-a="del" aria-label="حذف المشوار">×</button></div></li>').join(''):'<li class="small">لا توجد مشاوير محفوظة بعد.</li>';
+ renderTrips(tr);
 }
 
 let tT;
+let openTrip=null;
+function renderTrips(tr=[...S.trips].sort((a,b)=>b.at-a.at)){
+ const state=x=>{const q=x.rc;if(!q)return'<span class="small">لم تُراجع فاتورته</span>';return q.sumOk&&q.bagOk?'<span class="tOk">✓ فاتورته صحيحة ومطابقة</span>':'<span class="tBad">✗ '+(q.sumOk?'فاتورته لا تطابق المسجّل':'حساب فاتورته فيه فرق')+'</span>'};
+ $('trips').innerHTML=tr.length?tr.map(x=>{const on=x.id===openTrip,it=x.items||[];
+  return'<li class="trip" data-id="'+esc(x.id)+'"><button data-a="open" class="tHead" aria-expanded="'+on+'"><span><span>'+esc(x.date)+' — '+x.count+' قطعة</span><span class="small">'+esc((x.names||[]).slice(0,4).join('، '))+'</span>'+state(x)+'</span><b class="n">'+fmt(x.total)+'</b><span aria-hidden="true">'+(on?'▴':'▾')+'</span></button>'+
+  (on?'<div class="tBody">'+(it.length?'<ol>'+it.map(i=>'<li><span>'+esc(i.name||'منتج')+(i.qty>1?' ×'+i.qty:'')+'</span><b class="n">'+fmt(i.price*i.qty)+'</b></li>').join('')+'</ol>':'<p class="small">هذا المشوار حُفظ قبل إضافة حفظ المنتجات، فالمسجّل منه الإجمالي فقط. صوّر فاتورته لتدقيقها وحفظ أسعارها.</p>')+
+   '<div class="foot">'+(x.rc?'<button data-a="view" class="pri">افتح مراجعة الفاتورة</button><button data-a="shot">صوّر الفاتورة من جديد</button>':'<button data-a="shot" class="pri">صوّر فاتورته وراجعها</button>')+'<button data-a="del" class="del">حذف المشوار</button></div></div>':'')+'</li>'}).join(''):'<li class="small">لا توجد مشاوير محفوظة بعد.</li>';
+}
 function toast(msg,canUndo){$('tMsg').textContent=msg;$('tBtn').hidden=!canUndo;$('toast').hidden=false;clearTimeout(tT);tT=setTimeout(()=>$('toast').hidden=true,3500)}
 $('tBtn').onclick=()=>{undo();$('toast').hidden=true};
 function undo(){const h=hist.pop();if(!h)return toast('لا يوجد شيء للتراجع');Object.assign(S,JSON.parse(h));commit()}
 
-function addItem(name,price,qty=1,code=''){
+function addItem(name,price,qty=1,code='',typed=false){
  snap();name=(name||'').trim();
  const ex=S.cart.find(i=>(code&&i.code===code&&i.price===price)||(!code&&name&&i.name===name&&i.price===price));
  if(ex){ex.qty+=qty;lastNew=ex.id}else{const id=uid();S.cart.unshift({id,name,price,qty,code});lastNew=id}
- if(code)S.memory[code]={name,price};
+ if(code)S.memory[code]={name,price,ok:typed||!!(S.memory[code]&&S.memory[code].ok&&S.memory[code].price===price)}; /* ok: typed by a person; a price read by the camera is read again next time */
  commit();
 }
 function ask(title,text,val){return new Promise(res=>{$('dT').textContent=title;$('dP').textContent=text||'';const i=$('dI');i.hidden=val===undefined;i.value=val??'';const d=$('dlg');d.returnValue='';d.onclose=()=>res(d.returnValue==='ok'?(val===undefined?true:i.value):null);d.showModal()})}
@@ -218,14 +230,20 @@ $('list').onclick=async e=>{const b=e.target.closest('button');if(!b)return;cons
  if(a==='p'){snap();it.qty++;commit()}
  else if(a==='m'){snap();if(it.qty>1)it.qty--;else S.cart=S.cart.filter(i=>i!==it);commit()}
  else if(a==='d'){snap();S.cart=S.cart.filter(i=>i!==it);commit();toast('حُذف '+(it.name||'المنتج'),true)}
- else if(a==='e'){const v=await ask('سعر '+(it.name||'المنتج'),'اكتب السعر الصحيح بالريال',String(it.price));if(v===null)return;const p=num(v);if(p>0){snap();it.price=p;if(it.code)S.memory[it.code]={name:it.name,price:p};commit()}}};
+ else if(a==='e'){const v=await ask('سعر '+(it.name||'المنتج'),'اكتب السعر الصحيح بالريال',String(it.price));if(v===null)return;const p=num(v);if(p>0){snap();it.price=p;if(it.code)S.memory[it.code]={name:it.name,price:p,ok:true};commit()}}};
 $('undoBtn').onclick=undo;
 $('budBtn').onclick=async()=>{const v=await ask('الميزانية','كم تريد أن تصرف؟ (فارغ = بدون ميزانية)',S.budget?String(S.budget):'');if(v===null)return;snap();S.budget=num(v)>0?num(v):0;commit()};
 $('clrBtn').onclick=async()=>{if(!S.cart.length)return;if(!await ask('تفريغ السلة؟','يُحذف كل ما في السلة (تقدر تتراجع).'))return;snap();S.cart=[];commit()};
 $('doneBtn').onclick=async()=>{if(!S.cart.length)return toast('السلة فاضية');const t=total();
  if(!await ask('حفظ المشوار','الإجمالي '+fmt(t)+' ريال. نحفظه في سجل استهلاكك ونفرّغ السلة؟'))return;
- S.trips.push({id:uid(),at:Date.now(),date:today(),total:Math.round(t*100)/100,count:count(),names:S.cart.map(i=>i.name).filter(Boolean)});snap();S.cart=[];commit();toast('حُفظ المشوار: '+fmt(t)+' ريال')};
-$('trips').onclick=async e=>{const b=e.target.closest('button[data-a=del]');if(!b)return;if(!await ask('حذف المشوار؟',''))return;S.trips=S.trips.filter(x=>x.id!==b.closest('li').dataset.id);commit()};
+ const id=uid(),got=R&&!R.trip?R:null;snap(true);
+ S.trips.push({id,at:Date.now(),date:today(),total:Math.round(t*100)/100,count:count(),names:S.cart.map(i=>i.name).filter(Boolean),items:S.cart.map(({id,name,price,qty,code})=>({id,name,price,qty,code}))});
+ S.cart=[];if(got){R.trip=id;putPics(id,got)}commit();if(got)closeReceipt();toast('حُفظ المشوار: '+fmt(t)+' ريال',true)};
+$('trips').onclick=async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const id=b.closest('li.trip').dataset.id,x=S.trips.find(x=>x.id===id),a=b.dataset.a;if(!x)return;
+ if(a==='open'){openTrip=openTrip===id?null:id;renderTrips();const h=$('trips').querySelector('[data-id="'+CSS.escape(id)+'"] .tHead');if(h)h.focus({preventScroll:true})}
+ else if(a==='shot'){rcFor=id;$('rcFile').click()}
+ else if(a==='view')viewReceipt(x);
+ else if(a==='del'){if(!await ask('حذف المشوار؟','يُحذف معه تدقيق فاتورته.'))return;snap(true);S.trips=S.trips.filter(y=>y.id!==id);commit();toast('حُذف المشوار',true)}};
 
 /* manual */
 $('manBtn').onclick=()=>{const p=$('man');p.hidden=!p.hidden;$('manBtn').setAttribute('aria-pressed',!p.hidden);if(!p.hidden)$('mP').focus()};
@@ -236,7 +254,7 @@ $('man').onsubmit=e=>{e.preventDefault();const p=num($('mP').value);if(!(p>0)){$
 /* ===== live scanner ===== */
 const vid=$('vid'),frame=$('frame'),st=$('st');
 let mode='bar',running=false,busy=false,stream=null,detector=null,ocr=null,ocrP=null;
-let lastCode='',lastSeen=0,pending=null,lockPrice=null,prevRead=null;
+let far=0,farCode='',lastCode='',lastSeen=0,pending=null,lockPrice=null,prevRead=null;
 $('mBar').onclick=()=>setMode('bar');$('mPrice').onclick=()=>setMode('price');
 function setMode(m){mode=m;$('mBar').setAttribute('aria-pressed',m==='bar');$('mPrice').setAttribute('aria-pressed',m==='price');prevRead=null;lockPrice=null;status(m==='bar'?'وجّه الكاميرا على بطاقة السعر (الباركود والسعر)':'وجّه الكاميرا على رقم السعر داخل المربع')}
 function status(html){st.innerHTML=html}
@@ -321,12 +339,12 @@ const RIYAL=(()=>{const c=document.createElement('canvas');c.width=c.height=24;c
  x.fill(new Path2D('M750 1119C730 1163 716 1211 711 1262L1136 1172C1156 1127 1169 1079 1174 1028ZM1136 901C1156 857 1169 809 1174 758L843 828V693L1136 631C1156 587 1169 538 1174 488L843 558V72C793 100 748 138 711 183V586L579 614V6C528 34 483 72 447 117V642L151 705C131 750 117 798 112 849L447 777V948L88 1024C68 1068 55 1117 50 1167L425 1088C456 1081 482 1063 499 1038L568 936C575 926 579 913 579 899V749L711 721V992Z'));
  const a=x.getImageData(0,0,24,24).data;return Float32Array.from({length:576},(_,i)=>a[i*4+3]/255)})();
 /* connected dark shapes in the cleaned image */
-function shapes(c){
+function shapes(c,lim=0){
  const W=c.width,H=c.height,a=c.getContext('2d').getImageData(0,0,W,H).data,L=new Int32Array(W*H),out=[];
- for(let s=0;s<L.length;s++){if(L[s]||a[s*4])continue;
+ for(let s=0;s<L.length;s++){if(L[s]||a[s*4]>lim)continue;
   const id=out.length+1,q=[s];L[s]=id;let n=0,x0=W,y0=H,x1=0,y1=0;
   while(q.length){const j=q.pop(),x=j%W,y=(j-x)/W;n++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
-   for(let dy=-1;dy<2;dy++)for(let dx=-1;dx<2;dx++){const X=x+dx,Y=y+dy,k=Y*W+X;if(X>=0&&X<W&&Y>=0&&Y<H&&!L[k]&&!a[k*4]){L[k]=id;q.push(k)}}}
+   for(let dy=-1;dy<2;dy++)for(let dx=-1;dx<2;dx++){const X=x+dx,Y=y+dy,k=Y*W+X;if(X>=0&&X<W&&Y>=0&&Y<H&&!L[k]&&a[k*4]<=lim){L[k]=id;q.push(k)}}}
   out.push({id,n,x0,y0,x1:x1+1,y1:y1+1,w:x1+1-x0,h:y1+1-y0});
  }
  return{W,H,L,out};
@@ -417,12 +435,12 @@ function priceRows(m,small){
  return rows.sort((a,b)=>score(b)-score(a)).slice(0,small?8:3);
 }
 /* draw only the given shapes, enlarged on white, and read them as one line of digits */
-async function readDigits(w,m,row){
+async function readDigits(w,m,row,sx=1){
  const x0=Math.min(...row.map(s=>s.x0)),y0=Math.min(...row.map(s=>s.y0)),x1=Math.max(...row.map(s=>s.x1)),y1=Math.max(...row.map(s=>s.y1)),cw=x1-x0,ch=y1-y0,ids=new Set(row.map(s=>s.id));
  const t=document.createElement('canvas');t.width=cw;t.height=ch;const tx=t.getContext('2d'),d=tx.createImageData(cw,ch);
  for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){const i=(y*cw+x)*4,v=ids.has(m.L[(y+y0)*m.W+x+x0])?0:255;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=255}
  tx.putImageData(d,0,0);
- const k=48/ch,c=document.createElement('canvas');c.width=Math.round(cw*k)+48;c.height=96;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,96);x.imageSmoothingQuality='high';x.drawImage(t,24,24,cw*k,48);
+ const k=48/ch,c=document.createElement('canvas');c.width=Math.round(cw*k*sx)+48;c.height=96;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,96);x.imageSmoothingQuality='high';x.drawImage(t,24,24,cw*k*sx,48);
  const r=await w.recognize(c,{},{blocks:true,text:true}),sy=words(r.data).flatMap(q=>q.symbols||[]).filter(q=>/\d/.test(q.text));
  return{t:sy.map(q=>q.text).join(''),c:sy.length?Math.min(...sy.map(q=>q.confidence)):0};
 }
@@ -456,18 +474,72 @@ async function readRow(w,m,{row,h,sign,cutOff,crowded}){
  }
  return best;
 }
+function flat(c,rad,lo,span,ink){const w=c.width,h=c.height,X=c.getContext('2d'),d=X.getImageData(0,0,w,h),a=d.data,g=new Uint8Array(w*h),I=new Float64Array((w+1)*(h+1));
+  for(let j=0;j<g.length;j++)g[j]=ink?Math.max(a[j*4],a[j*4+1],a[j*4+2]):.3*a[j*4]+.59*a[j*4+1]+.11*a[j*4+2];
+  for(let y=0;y<h;y++){let s=0;for(let i=0;i<w;i++){s+=g[y*w+i];I[(y+1)*(w+1)+i+1]=I[y*(w+1)+i+1]+s}}
+  const R=Math.round(rad);
+  for(let y=0;y<h;y++)for(let i=0;i<w;i++){const x0=Math.max(0,i-R),x1=Math.min(w,i+R+1),y0=Math.max(0,y-R),y1=Math.min(h,y+R+1),m=(I[y1*(w+1)+x1]-I[y0*(w+1)+x1]-I[y1*(w+1)+x0]+I[y0*(w+1)+x0])/((x1-x0)*(y1-y0));
+   const v=Math.max(0,Math.min(255,(g[y*w+i]/(m+1)-lo)*255/span)),j=(y*w+i)*4;a[j]=a[j+1]=a[j+2]=v;a[j+3]=255}
+  X.putImageData(d,0,0);return c}
+function straighten(src){
+ const W=src.width,H=src.height;
+ /* tilt: the angle at which text rows separate best */
+ const s=document.createElement('canvas');s.width=400;s.height=Math.round(400*H/W);const sx=s.getContext('2d',{willReadFrequently:true});sx.drawImage(src,0,0,s.width,s.height);
+ const p=sx.getImageData(0,0,s.width,s.height).data,pts=[];for(let y=0;y<s.height;y++)for(let i=0;i<400;i++){const v=255-p[(y*400+i)*4];if(v>70)pts.push([i-200,y,v])}
+ let bestA=0,bestS=-1;for(let A=-8;A<=8;A+=.5){const t=Math.tan(A*Math.PI/180),r=new Float64Array(s.height+80);for(const[i,y,v]of pts){const q=Math.round(y-i*t)+40;if(q>=0&&q<r.length)r[q]+=v}let e=0;for(let j=1;j<r.length;j++)e+=(r[j]-r[j-1])**2;if(e>bestS){bestS=e;bestA=A}}
+ if(!bestA)return src;
+ const o=document.createElement('canvas');o.width=W;o.height=H;const X=o.getContext('2d');X.fillStyle='#fff';X.fillRect(0,0,W,H);X.translate(W/2,H/2);X.rotate(-bestA*Math.PI/180);X.drawImage(src,-W/2,-H/2);return o;
+}
+/* shop-scale label: even light, no coloured print, straightened. Then read every number on it and let the barcode's weight judge */
+function labelImage(m,lo){
+ const vw=vid.videoWidth,vh=vid.videoHeight,B=m.width,cy=m.y+m.height/2,x0=Math.max(0,m.x-1.7*B),y0=Math.max(0,cy-1.3*B),sw=Math.min(vw,m.x+1.7*B)-x0,sh=Math.min(vh,cy+1.3*B)-y0,k=Math.min(500/B,1800/sw);
+ const c=document.createElement('canvas');c.width=Math.round(sw*k);c.height=Math.round(sh*k);const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(vid,x0,y0,sw,sh,0,0,c.width,c.height);
+ return straighten(flat(c,80,lo,.3,true));
+}
+let scaleTry=0,votes=[]; /* votes: every reading of the label now in view, over several camera frames */
+async function readScale(w,mask,W){
+ const f=++scaleTry,ws=String(W);
+ const add=(t,b,row=false)=>{const q=norm2(t).match(/^\D{0,2}(\d{1,4})[.](\d{2})\D{0,2}$/)||norm2(t).match(/^\D?(\d{1,3})(\d{2})\D?$/);if(!q)return;const d=q[1]+q[2];if(d===ws||+d===W)return; /* that is the weight */
+  const v=+q[1]+ +q[2]/100;if(v>=.25&&v<=5000)votes.push({v,b,f,row,h:b.y1-b.y0})};
+ const apart=(a,b)=>a.f===b.f&&(Math.abs((a.b.y0+a.b.y1)/2-(b.b.y0+b.b.y1)/2)>30||Math.max(a.b.x0,b.b.x0)>Math.min(a.b.x1,b.b.x1));
+ const n=v=>votes.filter(g=>cents(g.v)===cents(v)).length;
+ const judge=()=>{
+  if(W===1000){ /* per kg and total are the same number, printed twice in the same font: the same misreading can happen twice, so ask for a clear majority over at least two camera frames */
+   const c=[...new Set(votes.map(g=>g.v))].map(v=>[v,n(v)]).sort((a,b)=>b[1]-a[1]),[v,k]=c[0]||[0,0];
+   const mine=votes.filter(g=>g.v===v&&g.row);
+   return mine.length>=6&&k>=2.5*(c[1]?c[1][1]:0)&&new Set(mine.map(g=>g.f)).size>1&&votes.some(g=>g.v===v&&votes.some(o=>o.v===v&&apart(g,o)))?{v,dec:true,sure:true}:null}
+  if(W>=20)for(const u of votes)for(const t of votes)if(apart(u,t)&&t.h>=u.h&&Math.abs(u.v*W/1000-t.v)<.0051&&n(u.v)>1&&n(t.v)>1)return{v:t.v,dec:true,sure:true};
+  return null};
+ /* one light setting per camera frame: the next frame tries the next one */
+ try{const c=labelImage(mask,[.42,.3,.52][f%3]),before=votes.length;
+  await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789.'});
+  const m=shapes(c,110);
+  for(const {row,h} of priceRows(m,true)){if(row.length<2)continue;
+   const dot=row.findIndex((s,i)=>i&&point(m,h,row[i-1],s)),cut=dot>0&&row.length-dot===3?row.slice(0,-1):row; /* the shape after two decimals is SR */
+   const narrow=cut.filter(s=>s.w<s.h*.55).length>cut.length/2,b={x0:cut[0].x0,x1:cut[cut.length-1].x1,y0:cut[0].y0,y1:cut[0].y1};
+   for(const sx of narrow?[1,1.4,1.8]:[1,1.2,.9]){const q=await readDigits(w,m,cut,sx);if(q.t.length===cut.length&&(dot<1||cut.length-dot===2))add(dot>0?q.t.slice(0,-2)+'.'+q.t.slice(-2):q.t,b,true)}}
+  const j=judge();if(j)return j;
+  /* digits that touch each other: read the whole label at once */
+  if(votes.length-before<4){await w.setParameters({tessedit_char_whitelist:''});
+   for(const psm of ['6','11']){await w.setParameters({tessedit_pageseg_mode:psm});for(const q of words((await w.recognize(c,{},{blocks:true,text:true})).data))if(q.confidence>=40)add(q.text,q.bbox)}const j=judge();if(j)return j}
+ }finally{await w.setParameters({tessedit_char_whitelist:'0123456789.,',tessedit_pageseg_mode:'11'})}
+ /* not proven: offer the value seen most often */
+ const top=[...new Set(votes.map(g=>g.v))].map(v=>[v,n(v)]).sort((a,b)=>b[1]-a[1]);
+ return top[0]&&top[0][1]>1&&(!top[1]||top[0][1]>top[1][1])?{v:top[0][0],dec:true,sure:false}:null;
+}
 /* labels printed by a shop scale: 2x + item + 5 digits that hold the weight in grams (or the price in halalas) + check digit */
 const scaleValue=code=>/^2\d{12}$/.test(code||'')?+code.slice(7,12):0;
 /* such a label shows the price per kg and the total: use the weight in the barcode to tell which is which */
 function settle(found,W){
  const near=(a,b)=>Math.abs(a-b)<.011,t=found.filter(p=>p.dec);
- for(const p of t)if(near(p.v,W/100))return{v:p.v,sure:true};
- if(W===1000)return t.find(p=>p.sure)||null;
+ if(W<1000)for(const p of t)if(near(p.v,W/100))return{v:p.v,sure:true}; /* from 1000 up, 10.00 and 1.000 kg have the same digits */
+ if(W===1000)return null; /* 1 kg: the weight proves nothing about the price; readScale decides by majority */
  if(W>=20)for(const u of t)for(const p of t)if(p!==u&&!near(p.v,u.v)&&p.v>=1&&near(p.v,Math.round(u.v*W/10)/100))return{v:p.v,sure:true};
  return null;
 }
 async function readPrice(whole,mask,W=0){
  const w=await getOcr();let best=null;const found=[];
+ if(W&&mask){const p=await readScale(w,mask,W);if(p&&(p.sure||W===1000||mask.width<vid.videoWidth*.34))return p;if(mask.width<vid.videoWidth*.34)return null;if(p)best={...p,k:9}}
  await w.setParameters({tessedit_pageseg_mode:'7'});
  try{for(const [H,inv,ink] of [[480,0,0],[480,1,0],[960,0,1]]){const c=grab(whole,H,mask,inv,ink);if(!c)return null;const m=shapes(c),ar=arabicPrices(m),keep=p=>{const k=p.rank/H;if(!best||k>best.k)best={...p,k}};
    const take=p=>{if(W){found.push(p);const q=settle(found,W);if(q)return q;if(p.dec)keep({...p,sure:false});return null}if(p.sure&&!ink)return p;keep(ink?{...p,sure:false}:p);return null} /* specks can pass for a decimal point in the enlarged picture: ask, unless a scale barcode confirms it */;
@@ -486,25 +558,37 @@ async function nameFor(code){
 }
 
 async function onCode(code,box){
+ if(code!==farCode){far=0;farCode=code}
  const m=S.memory[code];
- if(m&&m.price>0){addItem(m.name||'منتج '+code.slice(-4),m.price,1,code);beep();flash((m.name||'منتج')+' '+fmt(m.price));status('أُضيف <b>'+esc(m.name||'منتج')+'</b> — <b class="n">'+fmt(m.price)+'</b>. انتقل للتالي');return}
+ if(m&&m.ok&&m.price>0){addItem(m.name||'منتج '+code.slice(-4),m.price,1,code);beep();flash((m.name||'منتج')+' '+fmt(m.price));status('أُضيف <b>'+esc(m.name||'منتج')+'</b> — <b class="n">'+fmt(m.price)+'</b>. انتقل للتالي');return}
  frame.classList.add('busy');status('التقطت الباركود… يقرأ السعر');
- let p=null;for(let k=0;k<2&&!(p&&p.sure)&&running;k++){const q=await readPrice(true,box,scaleValue(code)).catch(()=>null);if(q&&(!p||q.sure))p=q}
+ votes=[];let p=null;for(let k=0,K=scaleValue(code)?4:2;k<K&&!(p&&p.sure)&&running;k++){const q=await readPrice(true,box,scaleValue(code)).catch(()=>null);if(q&&(!p||q.sure||scaleValue(code)))p=q}
  frame.classList.remove('busy');
- if(p&&p.sure){addItem('منتج '+code.slice(-4),p.v,1,code);beep();flash(fmt(p.v)+' ريال');status('أُضيف بسعر <b class="n">'+fmt(p.v)+'</b> — لو السعر خطأ اضغط «تعديل» في السلة');nameFor(code);toast('أُضيف '+fmt(p.v)+' ريال',true)}
- else{pending=code;$('askT').textContent=p&&scaleValue(code)?'ملصق ميزان: تأكد أن هذا سعر العبوة وليس سعر الكيلو، ثم اضغط «أضف»':p?'تأكد من السعر واضغط «أضف» (يتذكره للمرة القادمة)':'ما قدرت أقرأ السعر — اكتبه مرة واحدة وسأتذكره';$('aName').value='';$('aPrice').value=p?p.v:'';$('ask').hidden=false;$('ask').scrollIntoView({block:'nearest'});status(p?'هل السعر <b class="n">'+fmt(p.v)+'</b>؟ أكّده تحت':'ما ظهر السعر بوضوح. اكتبه تحت مرة واحدة');nameFor(code).then(()=>{const mm=S.memory[code];if(mm&&mm.name&&!$('aName').value)$('aName').value=mm.name})}
+ if(p&&p.sure){addItem(m&&m.name||'منتج '+code.slice(-4),p.v,1,code);beep();flash(fmt(p.v)+' ريال');status('أُضيف بسعر <b class="n">'+fmt(p.v)+'</b> — لو السعر خطأ اضغط «تعديل» في السلة');nameFor(code);toast('أُضيف '+fmt(p.v)+' ريال',true)}
+ else if(box&&box.width<vid.videoWidth*.34&&far<2){far++;lastCode='';status('قرّب الكاميرا من الملصق حتى يملأ المربع، ما زال السعر صغيرًا')}
+ else{far=0;pending=code;$('askT').textContent=p&&scaleValue(code)?'ملصق ميزان: تأكد أن هذا سعر العبوة وليس سعر الكيلو، ثم اضغط «أضف»':p?'تأكد من السعر واضغط «أضف» (يتذكره للمرة القادمة)':'ما قدرت أقرأ السعر — اكتبه مرة واحدة وسأتذكره';$('aName').value='';$('aPrice').value=p?p.v:'';$('ask').hidden=false;$('ask').scrollIntoView({block:'nearest'});status(p?'هل السعر <b class="n">'+fmt(p.v)+'</b>؟ أكّده تحت':'ما ظهر السعر بوضوح. اكتبه تحت مرة واحدة');nameFor(code).then(()=>{const mm=S.memory[code];if(mm&&mm.name&&!$('aName').value)$('aName').value=mm.name})}
 }
-$('ask').onsubmit=e=>{e.preventDefault();const p=num($('aPrice').value);if(!(p>0)){$('aPrice').focus();return}addItem($('aName').value||'منتج '+pending.slice(-4),p,1,pending);$('ask').hidden=true;pending=null;beep();toast('أُضيف وحُفظ سعره',true)};
+$('ask').onsubmit=e=>{e.preventDefault();const p=num($('aPrice').value);if(!(p>0)){$('aPrice').focus();return}addItem($('aName').value||'منتج '+pending.slice(-4),p,1,pending,true);$('ask').hidden=true;pending=null;beep();toast('أُضيف وحُفظ سعره',true)};
 $('aSkip').onclick=()=>{$('ask').hidden=true;pending=null};
 
-/* small or slightly tilted barcodes are often missed at the camera's own size: try once more at another size */
-const bc=document.createElement('canvas'),bx=bc.getContext('2d');
+/* The camera's own picture is often too sharp and noisy for the barcode reader: shrinking it and enlarging it again finds many more.
+   A barcode can also be misread into another valid number, so a code counts only when two different pictures agree on it */
+const bc=document.createElement('canvas'),bx=bc.getContext('2d'),bs=document.createElement('canvas'),bsx=bs.getContext('2d');
+let codeTry=0,codeSeen='';
+async function detectSoft(){
+ const big=Math.max(vid.videoWidth,vid.videoHeight)>2000,[dn,k,lit]=(big?[[.375,.5],[0,.6],[.375,.5,1]]:[[.75,1],[.6,1.5],[.75,1,1]])[codeTry++%3];let src=vid;
+ if(dn){bs.width=Math.round(vid.videoWidth*dn);bs.height=Math.round(vid.videoHeight*dn);bsx.imageSmoothingQuality='high';bsx.drawImage(vid,0,0,bs.width,bs.height);src=bs}
+ bc.width=Math.round(vid.videoWidth*k);bc.height=Math.round(vid.videoHeight*k);bx.imageSmoothingQuality='high';bx.drawImage(src,0,0,bc.width,bc.height);if(lit){bx.globalCompositeOperation='lighter';bx.drawImage(src,0,0,bc.width,bc.height);bx.globalCompositeOperation='source-over'} /* dim shop: double the light */
+ return[(await detector.detect(bc))[0],k];
+}
 async function findCode(){
  if(!vid.videoWidth)return null;
- let r=await detector.detect(vid),k=1;
- if(!r.length){k=Math.max(vid.videoWidth,vid.videoHeight)>2000?.6:1.5;bc.width=Math.round(vid.videoWidth*k);bc.height=Math.round(vid.videoHeight*k);bx.drawImage(vid,0,0,bc.width,bc.height);r=await detector.detect(bc)}
- if(!r.length)return null;const b=r[0].boundingBox;
- return{code:String(r[0].rawValue||'').trim(),box:{x:b.x/k,y:b.y/k,width:b.width/k,height:b.height/k}};
+ const text=r=>r?String(r.rawValue||'').trim():'',first=(await detector.detect(vid))[0];let q=first,k=1;
+ if(!first||text(first)!==codeSeen){const[r,rk]=await detectSoft();
+  if(first&&r&&text(r)!==text(first)){codeSeen='';return null}
+  if(!first){q=r;k=rk}
+  const c=text(q),ok=c&&(first&&r||c===codeSeen);codeSeen=c;if(!ok)return null}
+ const b=q.boundingBox;return{code:text(q),box:{x:b.x/k,y:b.y/k,width:b.width/k,height:b.height/k}};
 }
 async function loop(){
  if(!running)return;
@@ -538,20 +622,8 @@ const same=(a,b)=>Math.abs(cents(a)-cents(b))<=1;
 function cleanReceipt(img){
  const w0=img.naturalWidth,h0=img.naturalHeight,k=Math.min(1700/w0,Math.sqrt(9e6/(w0*h0))),W=Math.round(w0*k),H=Math.round(h0*k);
  const src=document.createElement('canvas');src.width=W;src.height=H;const x=src.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(img,0,0,W,H);
- const flat=c=>{const w=c.width,h=c.height,X=c.getContext('2d'),d=X.getImageData(0,0,w,h),a=d.data,g=new Uint8Array(w*h),I=new Float64Array((w+1)*(h+1));
-  for(let j=0;j<g.length;j++)g[j]=.3*a[j*4]+.59*a[j*4+1]+.11*a[j*4+2];
-  for(let y=0;y<h;y++){let s=0;for(let i=0;i<w;i++){s+=g[y*w+i];I[(y+1)*(w+1)+i+1]=I[y*(w+1)+i+1]+s}}
-  const R=Math.round(w/45);
-  for(let y=0;y<h;y++)for(let i=0;i<w;i++){const x0=Math.max(0,i-R),x1=Math.min(w,i+R+1),y0=Math.max(0,y-R),y1=Math.min(h,y+R+1),m=(I[y1*(w+1)+x1]-I[y0*(w+1)+x1]-I[y1*(w+1)+x0]+I[y0*(w+1)+x0])/((x1-x0)*(y1-y0));
-   const v=Math.max(0,Math.min(255,(g[y*w+i]/(m+1)-.55)*255/.35)),j=(y*w+i)*4;a[j]=a[j+1]=a[j+2]=v;a[j+3]=255}
-  X.putImageData(d,0,0);return c};
- flat(src);
- /* tilt: the angle at which text rows separate best */
- const s=document.createElement('canvas');s.width=400;s.height=Math.round(400*H/W);const sx=s.getContext('2d',{willReadFrequently:true});sx.drawImage(src,0,0,s.width,s.height);
- const p=sx.getImageData(0,0,s.width,s.height).data,pts=[];for(let y=0;y<s.height;y++)for(let i=0;i<400;i++){const v=255-p[(y*400+i)*4];if(v>70)pts.push([i-200,y,v])}
- let bestA=0,bestS=-1;for(let A=-8;A<=8;A+=.5){const t=Math.tan(A*Math.PI/180),r=new Float64Array(s.height+80);for(const[i,y,v]of pts){const q=Math.round(y-i*t)+40;if(q>=0&&q<r.length)r[q]+=v}let e=0;for(let j=1;j<r.length;j++)e+=(r[j]-r[j-1])**2;if(e>bestS){bestS=e;bestA=A}}
- if(!bestA)return src;
- const o=document.createElement('canvas');o.width=W;o.height=H;const X=o.getContext('2d');X.fillStyle='#fff';X.fillRect(0,0,W,H);X.translate(W/2,H/2);X.rotate(-bestA*Math.PI/180);X.drawImage(src,-W/2,-H/2);return o;
+ flat(src,W/45,.55,.35);
+ return straighten(src);
 }
 /* OCR words -> rows of numbers */
 function receiptRows(d){
@@ -610,43 +682,66 @@ function pairLines(lines,cart){
  pass((l,o)=>same(l.unit,o.i.price)||same(l.v,o.i.price));
  return left.filter(o=>o.q>0);
 }
-let R=null;
-$('rcBtn').onclick=()=>$('rcFile').click();
+let R=null,rcFor=null,rcRun=0; /* rcFor: the saved trip the next photo belongs to; none = the cart */
+const tripOf=r=>r&&r.trip?S.trips.find(x=>x.id===r.trip):null;
+const bag=()=>{const x=tripOf(R);return x?x.items||[]:S.cart};
+/* receipt pictures are too large for localStorage */
+const picDb=()=>new Promise((ok,no)=>{const q=indexedDB.open('kashir-receipts',1);q.onupgradeneeded=()=>q.result.createObjectStore('pics');q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+const pics=async(mode,f)=>{try{const d=await picDb();return await new Promise((ok,no)=>{const t=d.transaction('pics',mode),q=f(t.objectStore('pics'));t.oncomplete=()=>{d.close();ok(q&&q.result)};t.onerror=t.onabort=()=>{d.close();no(t.error)}})}catch(e){return null}};
+const putPics=(id,r)=>pics('readwrite',o=>o.put({photo:r.photo,lines:r.pics},id));
+/* pictures of deleted trips: removed at the next start, so that undo still works */
+pics('readonly',o=>o.getAllKeys()).then(k=>{const gone=(k||[]).filter(i=>!S.trips.some(x=>x.id===i));if(gone.length)pics('readwrite',o=>{gone.forEach(i=>o.delete(i))})});
+function closeReceipt(){R=null;rcRun++;$('rc').hidden=true;$('rcList').innerHTML='';$('rcPhoto').hidden=true;$('rcImg').removeAttribute('src')}
+async function viewReceipt(x){
+ const run=++rcRun,p=await pics('readonly',o=>o.get(x.id))||{};if(run!==rcRun||!x.rc)return;
+ R={trip:x.id,total:x.rc.total,vat:x.rc.vat||0,photo:p.photo||'',pics:p.lines||[],lines:x.rc.lines.map(l=>({...l,c:l.c??100}))};renderReceipt();$('rc').scrollIntoView({block:'start'});
+}
+$('rcBtn').onclick=()=>{rcFor=null;$('rcFile').click()};
 $('rcFile').onchange=async e=>{
- const f=e.target.files[0];e.target.value='';if(!f)return;
- const box=$('rc'),say=t=>{$('rcSum').innerHTML='<b>'+t+'</b>'};box.hidden=false;$('rcList').innerHTML='';$('rcFoot').hidden=true;say('يجهّز صورة الفاتورة…');box.scrollIntoView({block:'start'});
+ const f=e.target.files[0],to=rcFor;e.target.value='';if(!f)return;const run=++rcRun;R=null;$('rcPhoto').hidden=true;
+ const box=$('rc'),say=t=>{if(run===rcRun)$('rcSum').innerHTML='<b>'+t+'</b>'};box.hidden=false;$('rcList').innerHTML='';$('rcFoot').hidden=true;say('يجهّز صورة الفاتورة…');box.scrollIntoView({block:'start'});
  const url=URL.createObjectURL(f);let w=null;
  try{
   const img=new Image();img.src=url;await img.decode();const c=cleanReceipt(img);
   say('يقرأ الأسعار… (قد يأخذ نصف دقيقة)');
   w=await Tesseract.createWorker('eng');await w.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
   const d=(await w.recognize(c,{},{blocks:true,text:true})).data,r=readLines(receiptRows(d),c.width);
-  if(!r||!r.lines.length){R=null;say('ما ظهرت أسعار في الصورة. افرد الفاتورة، وقرّب الكاميرا حتى تملأ الفاتورة الشاشة، ثم أعد التصوير.');return}
+  if(run!==rcRun)return;
+  if(!r||!r.lines.length){say('ما ظهرت أسعار في الصورة. افرد الفاتورة، وقرّب الكاميرا حتى تملأ الفاتورة الشاشة، ثم أعد التصوير.');return}
   const X0=Math.max(0,Math.min(...r.lines.map(l=>l.x0))-25),X1=Math.min(c.width,Math.max(...r.lines.map(l=>l.x1))+25),cw=X1-X0;
-  for(const l of r.lines){const p=Math.round((l.y1-l.y0)*.35),t=document.createElement('canvas'),y=Math.max(0,l.y0-p),h=l.y1-l.y0+2*p;t.width=720;t.height=Math.max(20,Math.round(h*720/cw));t.getContext('2d').drawImage(c,X0,y,cw,h,0,0,720,t.height);l.pic=t.toDataURL('image/jpeg',.6)}
+  for(const l of r.lines){const p=Math.round((l.y1-l.y0)*.35),t=document.createElement('canvas'),y=Math.max(0,l.y0-p),h=l.y1-l.y0+2*p;t.width=720;t.height=Math.max(20,Math.round(h*720/cw));t.getContext('2d').drawImage(c,X0,y,cw,h,0,0,720,t.height);r.pics=r.pics||[];l.k=r.pics.push(t.toDataURL('image/jpeg',.6))-1}
+  {const k=Math.min(1,1100/img.naturalWidth),t=document.createElement('canvas');t.width=Math.round(img.naturalWidth*k);t.height=Math.round(img.naturalHeight*k);t.getContext('2d').drawImage(img,0,0,t.width,t.height);r.photo=t.toDataURL('image/jpeg',.6)}
+  if(to){if(!S.trips.some(x=>x.id===to))return say('المشوار حُذف.');r.trip=to;await putPics(to,r);if(run!==rcRun)return}
   R=r;renderReceipt();
- }catch(err){R=null;say('تعذّرت قراءة الصورة. تأكد من الاتصال بالإنترنت ثم حاول مرة ثانية.')}
+ }catch(err){say('تعذّرت قراءة الصورة. تأكد من الاتصال بالإنترنت ثم حاول مرة ثانية.')}
  finally{URL.revokeObjectURL(url);if(w)w.terminate()}
 };
 function renderReceipt(){
  if(!R)return;
- const L=R.lines,miss=pairLines(L,S.cart),sum=L.reduce((t,l)=>t+l.v,0)+(R.vat||0),okSum=same(sum,R.total),t=total(),okCart=same(t,R.total),n=v=>'<b class="n">'+fmt(v)+'</b>';
- const extra=L.filter(l=>!l.item&&l.v>0).length;
- $('rcSum').innerHTML='<div class="rcv '+(okSum?'ok':'bad')+'">'+(okSum?'✓ حساب الفاتورة صحيح: مجموع الأسطر يساوي الإجمالي '+n(R.total):'✗ مجموع الأسطر '+n(sum)+' والإجمالي المطبوع '+n(R.total)+' — الفرق '+n(Math.abs(sum-R.total))+'. قارن كل سعر بصورة سطره وصحّحه؛ إن طابقت كلها فالخطأ في الفاتورة.')+'</div>'+(R.vat?'<div class="small">يشمل ضريبة مضافة '+fmt(R.vat)+'</div>':'')+
-  '<div class="rcv '+(okCart&&!extra&&!miss.length?'ok':'bad')+'">'+(okCart&&!extra&&!miss.length?'✓ الفاتورة مطابقة لسلتك':okCart?'الإجمالي مطابق لسلتك، لكن بعض الأسطر مختلفة':'سلتك '+n(t)+' — الفاتورة '+(R.total>t?'أكثر':'أقل')+' بـ '+n(Math.abs(R.total-t)))+'</div>';
- $('rcList').innerHTML=L.map((l,i)=>{const s=l.note==='disc'?['','خصم']:!l.item?['bad','ليس في السلة']:l.note==='diff'?['bad','في السلة '+fmt(l.item.price*(l.used||1))]:['ok','مطابق'];
-  return'<li class="rcl" data-i="'+i+'"><img alt="صورة السطر '+(i+1)+' من الفاتورة" src="'+l.pic+'"><div class="rcr"><span class="n">'+(i+1)+'</span><span class="rcn">'+esc(l.item?l.item.name||'منتج':l.note==='disc'?'خصم':'سطر '+(i+1))+(l.qty>1?' ×'+l.qty:'')+'<small class="'+s[0]+'">'+s[1]+(l.fixed?' · صُحّح من الكمية × السعر':l.c<70&&!okSum?' · قراءة غير واضحة':'')+'</small></span><input class="n" inputmode="decimal" aria-label="سعر السطر '+(i+1)+'" value="'+l.v.toFixed(2)+'"><button data-a="x" aria-label="احذف السطر '+(i+1)+'">×</button></div></li>'}).join('')+
-  miss.map(o=>'<li class="rcl"><div class="rcr"><span>—</span><span class="rcn">'+esc(o.i.name||'منتج')+(o.q>1?' ×'+o.q:'')+'<small class="bad">في السلة وليس في الفاتورة</small></span><b class="n">'+fmt(o.i.price*o.q)+'</b></div></li>').join('');
- $('rcFoot').hidden=false;$('rcAdd').hidden=!extra;
+ const x=tripOf(R);if(R.trip&&!x)return closeReceipt();
+ const none=x&&!(x.items||[]).length,mine=x?'المسجّل في المشوار':'سلتك',inBag=x?'المشوار':'السلة';$('rc').hidden=false;
+ const L=R.lines,miss=pairLines(L,bag()),sum=L.reduce((t,l)=>t+l.v,0)+(R.vat||0),okSum=same(sum,R.total),t=x?x.total:total(),okCart=same(t,R.total),n=v=>'<b class="n">'+fmt(v)+'</b>';
+ const extra=L.filter(l=>!l.item&&l.v>0).length,all=okCart&&!miss.length&&(none||!extra);
+ if(x){x.rc={total:R.total,vat:R.vat||0,lines:L.map(({v,qty,unit,code,k,c})=>({v,qty,unit,code,k,c})),sumOk:okSum,bagOk:all};saveLocal();renderTrips()}
+ $('rcSum').innerHTML=(x?'<b>فاتورة مشوار '+esc(x.date)+'</b>':'')+'<div class="rcv '+(okSum?'ok':'bad')+'">'+(okSum?'✓ حساب الفاتورة صحيح: مجموع الأسطر يساوي الإجمالي '+n(R.total):'✗ مجموع الأسطر '+n(sum)+' والإجمالي المطبوع '+n(R.total)+' — الفرق '+n(Math.abs(sum-R.total))+'. قارن كل سعر بصورة سطره وصحّحه؛ إن طابقت كلها فالخطأ في الفاتورة.')+'</div>'+(R.vat?'<div class="small">يشمل ضريبة مضافة '+fmt(R.vat)+'</div>':'')+
+  '<div class="rcv '+(all?'ok':'bad')+'">'+(all?(x?'✓ الفاتورة مطابقة للمشوار':'✓ الفاتورة مطابقة لسلتك'):okCart?'الإجمالي مطابق، لكن بعض الأسطر مختلفة':mine+' '+n(t)+' — الفاتورة '+(R.total>t?'أكثر':'أقل')+' بـ '+n(Math.abs(R.total-t)))+'</div>';
+ $('rcList').innerHTML=L.map((l,i)=>{const s=l.note==='disc'?['','خصم']:!l.item?(none?['','']:['bad','ليس في '+inBag]):l.note==='diff'?['bad','في '+inBag+' '+fmt(l.item.price*(l.used||1))]:['ok','مطابق'];
+  return'<li class="rcl" data-i="'+i+'">'+(R.pics&&R.pics[l.k]?'<img alt="صورة السطر '+(i+1)+' من الفاتورة" src="'+R.pics[l.k]+'">':'')+'<div class="rcr"><span class="n">'+(i+1)+'</span><span class="rcn">'+esc(l.item?l.item.name||'منتج':l.note==='disc'?'خصم':'سطر '+(i+1))+(l.qty>1?' ×'+l.qty:'')+'<small class="'+s[0]+'">'+s[1]+(l.fixed?' · صُحّح من الكمية × السعر':l.c<70&&!okSum?' · قراءة غير واضحة':'')+'</small></span><input class="n" inputmode="decimal" aria-label="سعر السطر '+(i+1)+'" value="'+l.v.toFixed(2)+'"><button data-a="x" aria-label="احذف السطر '+(i+1)+'">×</button></div></li>'}).join('')+
+  miss.map(o=>'<li class="rcl"><div class="rcr"><span>—</span><span class="rcn">'+esc(o.i.name||'منتج')+(o.q>1?' ×'+o.q:'')+'<small class="bad">في '+inBag+' وليس في الفاتورة</small></span><b class="n">'+fmt(o.i.price*o.q)+'</b></div></li>').join('');
+ $('rcFoot').hidden=false;$('rcAdd').hidden=!extra;$('rcSort').hidden=none;$('rcUse').hidden=!x||okCart;
+ $('rcSort').textContent=x?'رتّب المشوار مثل الفاتورة':'رتّب السلة مثل الفاتورة';$('rcAdd').textContent=none?'احفظ أسعار الفاتورة في المشوار':'أضف الناقص إلى '+inBag;
+ $('rcPhoto').hidden=!R.photo;if(R.photo&&$('rcImg').getAttribute('src')!==R.photo)$('rcImg').src=R.photo;
 }
 $('rcList').onchange=e=>{const l=R&&R.lines[e.target.closest('li').dataset.i];if(!l)return;const neg=/^\s*[-−]/.test(e.target.value),v=num(e.target.value);if(!(v>=0))return renderReceipt();l.v=neg?-v:v;l.unit=l.v/l.qty;l.c=100;l.fixed=false;renderReceipt()};
 $('rcList').onclick=e=>{const b=e.target.closest('button[data-a=x]');if(!b||!R)return;R.lines.splice(+b.closest('li').dataset.i,1);renderReceipt()};
 $('rcTot').onclick=async()=>{const v=await ask('إجمالي الفاتورة','اكتب الإجمالي المطبوع في الفاتورة',R.total.toFixed(2));if(v===null)return;const p=num(v);if(p>0){R.total=p;renderReceipt()}};
 /* cart in the order of the receipt; what is not on it stays at the end */
-function orderCart(){const at=i=>{const k=R.lines.findIndex(l=>l.item===i);return k<0?1e9:k};S.cart=S.cart.map((i,k)=>[i,at(i),k]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(x=>x[0])}
-$('rcSort').onclick=()=>{if(!R||!S.cart.length)return toast('السلة فاضية');snap();orderCart();commit();toast('رُتبت السلة مثل الفاتورة',true);$('list').scrollIntoView({block:'start'})};
-$('rcAdd').onclick=()=>{if(!R)return;snap();R.lines.forEach((l,k)=>{if(l.item||l.v<=0)return;const whole=same(l.unit*l.qty,l.v);l.item={id:uid(),name:'من الفاتورة — سطر '+(k+1),price:Math.round((whole?l.unit:l.v)*100)/100,qty:whole?l.qty:1,code:l.code||''};S.cart.push(l.item)});orderCart();commit();toast('أُضيف الناقص ورُتبت السلة',true)};
-$('rcClose').onclick=()=>{R=null;$('rc').hidden=true;$('rcList').innerHTML=''};
+function orderCart(){const at=i=>{const k=R.lines.findIndex(l=>l.item===i);return k<0?1e9:k},x=tripOf(R),o=bag().map((i,k)=>[i,at(i),k]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(x=>x[0]);
+ if(x){x.items=o;x.count=o.reduce((t,i)=>t+i.qty,0);x.names=o.map(i=>i.name).filter(Boolean)}else S.cart=o}
+$('rcSort').onclick=()=>{if(!R)return;if(!bag().length)return toast('السلة فاضية');const x=tripOf(R);snap(!!x);orderCart();commit();toast(x?'رُتب المشوار مثل الفاتورة':'رُتبت السلة مثل الفاتورة',true);if(!x)$('list').scrollIntoView({block:'start'})};
+$('rcAdd').onclick=()=>{if(!R)return;const x=tripOf(R),b=[...bag()];snap(!!x);R.lines.forEach((l,k)=>{if(l.item||l.v<=0)return;const whole=same(l.unit*l.qty,l.v);l.item={id:uid(),name:'من الفاتورة — سطر '+(k+1),price:Math.round((whole?l.unit:l.v)*100)/100,qty:whole?l.qty:1,code:l.code||''};b.push(l.item)});if(x)x.items=b;else S.cart=b;orderCart();commit();toast(x?'حُفظت أسعار الفاتورة في المشوار':'أُضيف الناقص ورُتبت السلة',true)};
+$('rcUse').onclick=()=>{const x=tripOf(R);if(!x)return;snap(true);x.total=Math.round(R.total*100)/100;commit();toast('صار إجمالي المشوار '+fmt(x.total)+' ريال',true)};
+$('rcClose').onclick=closeReceipt;
 
 if(!navigator.mediaDevices?.getUserMedia){$('go').disabled=true;$('startMsg').textContent='هذا المتصفح لا يدعم الكاميرا. افتح الصفحة في Safari أو Chrome.'}
 render();
