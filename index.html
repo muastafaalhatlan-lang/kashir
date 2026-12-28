@@ -645,25 +645,59 @@ const same=(a,b)=>Math.abs(cents(a)-cents(b))<=1;
 function cleanReceipt(src,y,h){
  const c=document.createElement('canvas');c.width=src.width;c.height=h;c.getContext('2d',{willReadFrequently:true}).drawImage(src,0,-y);
  flat(c,c.width/45,.55,.35);
- return straighten(c);
+ return unbend(straighten(c));
 }
+/* paper never lies quite flat: the tilt of the lines changes down the page. Measure it strip by strip and level each one. Printed rules go, they stick to the digits */
+function unbend(c){
+ const W=c.width,H=c.height,X=c.getContext('2d',{willReadFrequently:true}),D=X.getImageData(0,0,W,H),a=D.data,S=Math.max(1,Math.round(W/500)),w=Math.floor(W/S),h=Math.floor(H/S),g=new Uint8Array(w*h);
+ for(let y=0;y<h;y++)for(let i=0;i<w;i++){let t=0;for(let v=0;v<S;v++)for(let u=0;u<S;u++)t+=255-a[((y*S+v)*W+i*S+u)*4];g[y*w+i]=t/S/S}
+ const band=Math.round(w*.32),step=Math.round(band/2),tilt=[];
+ for(let y0=0;y0<h;y0+=step){const y1=Math.min(h,y0+band);let sum=0,best=0,bs=-1;const r=new Float64Array(y1-y0+120),e=[];
+  for(let k=-14;k<=14;k++){const t=k*.0075;r.fill(0);for(let y=y0;y<y1;y++)for(let i=w*.05|0;i<w*.95;i++){const v=g[y*w+i];if(v>60)r[Math.round(y-y0+60-(i-w/2)*t)]+=v}let q=0;for(let j=1;j<r.length;j++)q+=(r[j]-r[j-1])**2;e.push(q);sum+=q;if(q>bs){bs=q;best=k}}
+  if(bs>sum/29*1.25&&Math.abs(best)<14)tilt.push([(y0+y1)/2*S,best*.0075,bs/(sum/29)])}
+ if(tilt.length){
+  /* a strip that disagrees with both neighbours is noise */
+  const T=tilt.map((t,i)=>{const n=tilt.slice(Math.max(0,i-1),i+2).map(q=>q[1]).sort((p,q)=>p-q);return[t[0],n.length===3?n[1]:t[1]]}),src=new Uint8Array(W*H);for(let i=0;i<src.length;i++)src[i]=a[i*4];
+  let j=0;for(let y=0;y<H;y++){while(j<T.length-1&&T[j+1][0]<y)j++;const p=T[j],q=T[Math.min(j+1,T.length-1)],f=q[0]>p[0]?Math.min(1,Math.max(0,(y-p[0])/(q[0]-p[0]))):0,t=p[1]+(q[1]-p[1])*f;
+   for(let i=0;i<W;i++){const v=y+(i-W/2)*t,v0=Math.floor(v),k=v-v0,m=v0<0||v0>=H-1?255:src[v0*W+i]*(1-k)+src[(v0+1)*W+i]*k,o=(y*W+i)*4;a[o]=a[o+1]=a[o+2]=m}}
+ }
+ /* rules: long thin dark runs */
+ const L=Math.round(W*.09),th=Math.max(3,Math.round(W/170)),dark=(i,y)=>a[(y*W+i)*4]<150;
+ const kill=[];for(let y=1;y<H-1;y++){let run=0,gap=0;for(let i=0;i<=W;i++){const on=i<W&&(dark(i,y)||dark(i,y-1)||dark(i,y+1));if(on){run+=1+gap;gap=0}else if(run&&gap<3&&i<W)gap++;else{if(run>=L)kill.push([y,i-gap-run,i-gap]);run=0;gap=0}}}
+ for(const[y,i0,i1]of kill)for(let i=Math.max(0,i0);i<i1;i++){if(!dark(i,y))continue;let u=y,v=y;while(u>0&&dark(i,u-1)&&y-u<=th)u--;while(v<H-1&&dark(i,v+1)&&v-y<=th)v++;if(v-u<=th)for(let q=Math.max(0,u-1);q<=Math.min(H-1,v+1);q++){const o=(q*W+i)*4;a[o]=a[o+1]=a[o+2]=255}}
+ X.putImageData(D,0,0);return c;
+}
+/* the phone hands photos over in the order they were tapped; IMG_1638 was taken before IMG_1639 */
+function byName(f){const n=f.map(q=>q.name.match(/^(.*?)(\d{3,8})\.\w+$/));return n.every(q=>q&&q[1]===n[0][1])?f.map((q,i)=>[q,+n[i][2]]).sort((a,b)=>a[1]-b[1]).map(q=>q[0]):f}
 /* one photo -> one or more parts, each {blob,w,h,rows}. A long photo or panorama is read piece by piece, so that bends and changing light do no harm */
 async function readPhoto(w,file,alive){
  const url=URL.createObjectURL(file);
  try{
   const img=new Image();img.src=url;await img.decode();const w0=img.naturalWidth,h0=img.naturalHeight;let best=null;
+  const read=async(o,parts,sure)=>{const W=o.width,H=o.height,n=H>W*2.4?Math.ceil((H/W-.25)/1.35):1,step=n>1?(H-W*.3)/n:H;
+   for(let i=0;i<n;i++){const y=Math.round(i*step),h=Math.min(H-y,Math.round(n>1?step+W*.3:H)),c=cleanReceipt(o,y,h),d=(await w.recognize(c,{},{blocks:true,text:true})).data;if(!alive())return false;
+    parts.push({blob:await new Promise(q=>c.toBlob(q,'image/jpeg',.85)),w:c.width,h:c.height,rows:sure?await proveRows(w,c,receiptRows(d)):receiptRows(d),c:sure?null:c});if(!i&&n>1&&parts.probe&&!goodRead(parts))break}return true};
   for(const rot of w0>h0*1.25?[90,270,0]:[0,90,270,180]){
    const side=rot%180>0,ow=side?h0:w0,oh=side?w0:h0,k=Math.min(1700/ow,Math.sqrt(14e6/(ow*oh))),o=document.createElement('canvas');o.width=Math.round(ow*k);o.height=Math.round(oh*k);
    const x=o.getContext('2d');x.imageSmoothingQuality='high';x.translate(o.width/2,o.height/2);x.rotate(rot*Math.PI/180);x.drawImage(img,-w0*k/2,-h0*k/2,w0*k,h0*k);
-   const W=o.width,H=o.height,n=H>W*2.4?Math.ceil((H/W-.25)/1.35):1,step=n>1?(H-W*.3)/n:H,parts=[];
-   for(let i=0;i<n;i++){const y=Math.round(i*step),h=Math.min(H-y,Math.round(n>1?step+W*.3:H)),c=cleanReceipt(o,y,h),d=(await w.recognize(c,{},{blocks:true,text:true})).data;if(!alive())return null;
-    parts.push({blob:await new Promise(q=>c.toBlob(q,'image/jpeg',.85)),w:c.width,h:c.height,rows:receiptRows(d)});if(!i&&n>1&&rot===90&&!goodRead(parts))break}
+   const parts=[];parts.probe=rot===90;if(!await read(o,parts))return null;const W=o.width,H=o.height;
    o.width=o.height=0;
-   const sc=parts.reduce((t,p)=>t+readScore(p),0);if(!best||sc>best.sc)best={sc,parts};
+   const sc=parts.reduce((t,p)=>t+readScore(p),0);if(!best||sc>best.sc)best={sc,parts,rot,k,W,H};
    if(goodRead(parts))break;
   }
+  /* the paper fills only part of the photo: read again from the paper alone, so the digits are larger */
+  const box=paperBox(best);if(box){const[x0,y0,x1,y1]=box,k=Math.min(1700/(x1-x0),Math.sqrt(13e6/((x1-x0)*(y1-y0))),best.k<1?2.5:1.9),o=document.createElement('canvas');o.width=Math.round((x1-x0)*k);o.height=Math.round((y1-y0)*k);
+   const x=o.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,o.width,o.height);x.imageSmoothingQuality='high';x.scale(k,k);x.translate(best.W/2-x0,best.H/2-y0);x.rotate(best.rot*Math.PI/180);x.drawImage(img,-w0*best.k/2,-h0*best.k/2,w0*best.k,h0*best.k);
+   const parts=[];if(!await read(o,parts,true))return null;o.width=o.height=0;if(parts.reduce((t,p)=>t+readScore(p),0)>=best.sc*.9)return parts}
+  for(const p of best.parts){p.rows=await proveRows(w,p.c,p.rows);p.c=null;if(!alive())return null}
   return best.parts;
  }finally{URL.revokeObjectURL(url)}
+}
+/* where the text is, when it covers clearly less than the photo's width */
+function paperBox({parts,W,H}){
+ const q=parts.flatMap(p=>p.rows.filter(r=>r.money.length||r.code).map(r=>{const z=r.w.filter(w=>/\d/.test(w.t)&&w.c>30);return z.length?[Math.min(...z.map(w=>w.b.x0)),Math.max(...z.map(w=>w.b.x1))]:null})).filter(Boolean);if(q.length<3)return null;
+ const a=q.map(z=>z[0]).sort((x,y)=>x-y),b=q.map(z=>z[1]).sort((x,y)=>x-y),l=a[a.length*.1|0],r=b[Math.ceil(b.length*.9)-1],pad=(r-l)*.09;if(r-l<W*.2||r-l+2*pad>W*.8)return null;
+ return[Math.max(0,l-pad),0,Math.min(W,r+pad),H];
 }
 /* amounts read clearly: tells whether the photo is the right way up */
 const readScore=p=>p.rows.reduce((t,q)=>t+q.money.filter(m=>m.c>55).length,0);
@@ -699,14 +733,14 @@ function overlap(A,B){
  const mid=[...best.hit].sort((a,b)=>b[2]-a[2]).slice(0,Math.ceil(best.hit.length/2)).sort((a,b)=>a[0]-b[0]);
  best.seam=mid[mid.length>>1];return best;
 }
-const spread=p=>{const q=p.rows.filter(r=>r.money.length&&isFinite(r.x0)),s=(q.length?q:p.rows.filter(r=>isFinite(r.x0)));if(!s.length)return[0,p.w];const a=s.map(r=>r.x0).sort((x,y)=>x-y),b=s.map(r=>r.x1).sort((x,y)=>x-y);return[a[a.length*.2|0],b[b.length*.8|0]]};
+const spread=p=>{const e=p.rows.filter(r=>r.eq);if(e.length>2){const z=k=>e.map(r=>r.eq[k].x1).sort((a,b)=>a-b)[e.length>>1];return[z('T'),z('P')].sort((a,b)=>a-b)}const q=p.rows.filter(r=>r.money.length&&isFinite(r.x0)),s=(q.length?q:p.rows.filter(r=>isFinite(r.x0)));if(!s.length)return[0,p.w];const a=s.map(r=>r.x0).sort((x,y)=>x-y),b=s.map(r=>r.x1).sort((x,y)=>x-y);return[a[a.length*.2|0],b[b.length*.8|0]]};
 /* put the parts under each other as one long receipt. joins[i]: how part i+1 continues part i, or null when no common line is used */
 function layoutParts(parts,joins){
  const out=[],pl=[];let k=1,dx=0,dy=0;
  parts.forEach((p,i)=>{let from=0,top=0;
   if(i){const j=joins[i-1],A=parts[i-1],P=pl[i-1];
    if(j){const a=A.rows[j.seam[0]],b=p.rows[j.seam[1]];const nk=P.k*j.k;dx=P.dx+j.dx*P.k;dy=P.dy+a.y1*P.k-b.y1*nk;k=nk;from=j.seam[1]+1;top=b.y1+b.h*.1;P.bottom=a.y1+a.h*.1;while(out.length&&out[out.length-1].part===i-1&&out[out.length-1].idx>j.seam[0])out.pop()}
-   else{const[a0,a1]=spread(A),[b0,b1]=spread(p);k=P.k*Math.min(2.5,Math.max(.4,(a1-a0)/Math.max(1,b1-b0)));dx=P.dx+a0*P.k-b0*k;dy=P.dy+P.bottom*P.k}}
+   else{const[a0,a1]=spread(A),[b0,b1]=spread(p);k=P.k*Math.min(2.5,Math.max(.4,(a1-a0)/Math.max(1,b1-b0)));dx=P.dx+a0*P.k-b0*k;const ea=A.rows.filter(r=>r.eq),eb=p.rows.filter(r=>r.eq);if(ea.length>2&&eb.length>2){const l=ea[ea.length-1],f=eb[0];if(!A.rows.some(r=>r.m>l.m&&r.money.length))P.bottom=Math.min(P.bottom,l.y1+l.h*2.5);top=Math.max(0,f.y0-f.h*.6)}dy=P.dy+P.bottom*P.k-top*k}}
   pl.push({k,dx,dy,top,bottom:p.h});const X=v=>v*k+dx,Y=v=>v*k+dy;
   p.rows.forEach((r,idx)=>{if(idx<from)return;out.push({...r,part:i,idx,x0:X(r.x0),x1:X(r.x1),y0:Y(r.y0),y1:Y(r.y1),m:Y(r.m),h:r.h*k,money:r.money.map(m=>({...m,x0:X(m.x0),x1:X(m.x1)})),w:r.w.map(q=>({...q,b:{x0:X(q.b.x0),x1:X(q.b.x1),y0:Y(q.b.y0),y1:Y(q.b.y1)}}))})})});
  return{rows:out,pl,W:parts[0].w};
@@ -714,7 +748,7 @@ function layoutParts(parts,joins){
 /* order the photos and join them. The printed total is the judge: the way of joining that adds up wins */
 function joinParts(parts){
  const n=parts.length,ov=parts.map((a,i)=>parts.map((b,j)=>i===j?null:overlap(a,b))),val=(i,j)=>{const o=ov[i][j];return o&&o.net>1?o.net:0};
- const total=p=>p.rows.some(r=>r.money.length&&/total|اجمالي|إجمالي|المجموع/i.test(r.text))?1:0;
+ const total=p=>{const E=p.rows.map((r,i)=>r.eq?i:-1).filter(i=>i>=0);if(E.length>2){const top=Math.max(...E.map(i=>p.rows[i].money.find(m=>m.t).v)),t=p.rows.slice(E[E.length-1]+1).filter(r=>r.money.length===1&&r.money[0].v>top);if(t.length)return 1}return p.rows.some(r=>r.money.length&&/total|اجمالي|إجمالي|المجموع/i.test(r.text))?1:0};
  let order=parts.map((_,i)=>i);
  if(n>1&&n<=6){let top=-1;const go=(p,rest,v)=>{if(!rest.length){v+=total(parts[p[n-1]])*.5;if(v>top+1e-9){top=v;order=p}return}for(const q of rest)go([...p,q],rest.filter(z=>z!==q),v+(p.length?val(p[p.length-1],q):0))};go([],order,0)}
  const ps=order.map(i=>parts[i]),j=order.slice(1).map((q,i)=>ov[order[i]][q]),sure=j.map(o=>o&&o.net>1&&(o.hit.length>1||o.net>1.8)?o:null);
@@ -755,29 +789,92 @@ function receiptRows(d){
   return{w:r.w,m:r.m,h:r.h,x0:Math.min(...sure.map(w=>w.b.x0)),x1:Math.max(...sure.map(w=>w.b.x1)),y0:Math.min(...r.w.map(w=>w.b.y0)),y1:Math.max(...r.w.map(w=>w.b.y1)),text,money,ints,code}});
 }
 const norm2=s=>s.replace(/[٠-٩]/g,d=>AR.indexOf(d)).replace(/[٫,]/g,'.').replace(/[–—−]/g,'-').replace(/×/g,'x');
+/* quantity x price = line total: this proves a row, brings back a lost decimal point, and shows which column is the total */
+function rowTokens(ws){
+ return ws.map(w=>({s:norm2(w.t).replace(/^[^\d.]+|[^\d.]+$/g,''),x0:w.b.x0,x1:w.b.x1,c:w.c})).filter(t=>/\d/.test(t.s)&&/^[\d.]+$/.test(t.s)).map(t=>{const s=t.s.replace(/\.$/,''),a=[],q=[];let n;
+  if(/^\d{1,4}\.\d\d$/.test(s)){a.push([+s,0]);q.push([+s,0])}
+  else if(/^\d{3,5}$/.test(s))a.push([+s/100,1]);
+  if(/^\d{0,3}\.\d{1,3}$/.test(s)&&!q.length)q.push([+s,0]);
+  if(/^\d{1,3}$/.test(s)){n=+s;q.push([n,0]);if(s.length>1)q.push([n/10**s.length,1])}
+  return{...t,a,q:q.filter(z=>z[0]>0)}}).filter(t=>t.a.length||t.q.length);
+}
+function solveRow(ts){
+ let best=null;const apart=(p,q)=>p.x1<=q.x0+2||q.x1<=p.x0+2,put=o=>{if(!best||o.e<best.e)best=o},A=ts.filter(t=>t.a.length);
+ for(const t of A)for(const p of A){if(t===p||!apart(t,p))continue;for(const[tv,te]of t.a)for(const[pv,pe]of p.a){if(!(tv>0&&pv>0))continue;
+  if(same(tv,pv)){put({t:tv,p:pv,q:1,T:t,P:p,Q:null,e:te+pe+.4});continue}
+  for(const q of ts){if(!apart(q,t)||!apart(q,p))continue;const out=t.x0<Math.min(p.x0,q.x0)||t.x1>Math.max(p.x1,q.x1);if(!out)continue;for(const[qv,qe]of q.q)if(!same(qv,1)&&Math.abs(qv*pv-tv)<.0101)put({t:tv,p:pv,q:qv,T:t,P:p,Q:q,e:te+pe+qe})}}}
+ return best&&best.e<2.5?best:null;
+}
+async function proveRows(w,c,rows,again){
+ const seen=new Map();for(const r of rows){const o=solveRow(rowTokens(r.w));if(o)seen.set(r,o)}
+ if(seen.size<3)return rows;
+ /* which side of the price is the line total? Rows with a quantity other than 1 tell; else it is the side away from the barcode */
+ let left=0;for(const o of seen.values())if(o.q!==1)left+=o.T.x0<o.P.x0?1:-1;
+ if(!left)for(const[r,o]of seen){const k=r.w.find(z=>/^\d{6,14}$/.test(norm2(z.t)));if(k)left+=k.b.x0>o.T.x0?1:-1}
+ const L=left>0;
+ const set=(r,o)=>{let{T,P}=o;if(o.q===1&&T.x0<P.x0!==L)[T,P]=[P,T];r.money=[{v:o.t,x0:T.x0,x1:T.x1,c:95,t:1},{v:o.p,x0:P.x0,x1:P.x1,c:95}].sort((a,b)=>a.x0-b.x0);r.ints=[o.q];r.eq={x0:Math.min(T.x0,P.x0,o.Q?o.Q.x0:1e9),x1:Math.max(T.x1,P.x1,o.Q?o.Q.x1:0),T,P};
+  if(!r.code){const k=r.w.map(z=>norm2(z.t)).find(z=>/^\d{12,14}$/.test(z));if(k)r.code=k}};
+ if(!again)for(const[r,o]of seen)if(o.q===1||o.T.x0<o.P.x0===L)set(r,o);
+ const eq=()=>rows.filter(r=>r.eq).sort((a,b)=>a.m-b.m),mid=a=>a.sort((p,q)=>p-q)[a.length>>1];let E=eq();if(E.length<3)return rows;
+ const hh=mid(E.map(r=>r.h)),gap=mid(E.slice(1).map((r,i)=>r.m-E[i].m)),near=y=>[...E].sort((a,b)=>Math.abs(a.m-y)-Math.abs(b.m-y))[0];
+ const todo=rows.filter(r=>!r.eq&&r.m>E[0].m-gap*4&&r.w.some(z=>{const n=near(r.m).eq;return z.b.x1>n.x0-hh&&z.b.x0<Math.max(n.T.x1,n.P.x1)+hh&&/\d/.test(z.t)})&&r.w.some(z=>/\d{2}/.test(norm2(z.t))));
+ /* an item the reader skipped completely leaves an empty place in the list */
+ const all=[...E,...todo].sort((a,b)=>a.m-b.m);for(let i=1;i<all.length;i++){const d=all[i].m-all[i-1].m,n=Math.round(d/gap);if(d>gap*1.6&&n<5&&all[i].m<=E[E.length-1].m)for(let k=1;k<n;k++)todo.push({w:[],m:all[i-1].m+d*k/n,h:hh,text:'',money:[],ints:[],code:'',ghost:1})}
+ if(again){todo.length=0;todo.push(...E.filter(r=>r.ints[0]===1))} /* equal price and total prove less: both can be misread alike */
+ if(todo.length){
+  await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789.'});
+  for(const r of todo.slice(0,again?60:30)){const n=near(r.m).eq,wide=E.map(e=>e.eq).filter(e=>e.x1-e.x0>n.x1-n.x0).length?Math.max(...E.map(e=>e.eq.x1-e.eq.x0)):n.x1-n.x0,x0=Math.max(0,(L?n.x0:n.x1-wide)-hh*1.2),x1=Math.min(c.width,(L?n.x0+wide:n.x1)+hh*1.2),old=rowTokens(r.w);let got=old;
+   for(const[f,z]of[[1.5,44],[1.9,62],[1.25,34]]){const h=hh*f,y0=r.m-h/2,k=z/hh,t=document.createElement('canvas');t.width=Math.round((x1-x0)*k)+40;t.height=Math.round(h*k)+24;const x=t.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,t.width,t.height);x.imageSmoothingQuality='high';x.drawImage(c,x0,y0,x1-x0,h,20,12,(x1-x0)*k,h*k);
+    const ws=words((await w.recognize(t,{},{blocks:true,text:true})).data).map(q=>({t:q.text,c:q.confidence,b:{x0:x0+(q.bbox.x0-20)/k,x1:x0+(q.bbox.x1-20)/k,y0:y0+(q.bbox.y0-12)/k,y1:y0+(q.bbox.y1-12)/k}})),now=rowTokens(ws),o=solveRow(now)||solveRow([...got,...now]);got=[...got,...now];
+    if(!again&&o&&(o.q===1||o.T.x0<o.P.x0===L)){if(r.ghost){Object.assign(r,{w:ws,y0:y0,y1:y0+h,x0:o.T.x0,x1:o.P.x1,text:ws.map(q=>q.t).join(' ')});rows.push(r)}set(r,o);break}}
+   /* still not proved: keep every value seen in the two money columns; the printed total may decide between them */
+   if((!r.eq||r.ints[0]===1)&&!r.ghost){const f=new Map(),qs=[1,...got.flatMap(t=>t.x1<Math.max(n.T.x1,n.P.x1)+hh*.5?[]:t.q.filter(z=>!z[1]).map(z=>z[0]))].filter((q,i,a)=>a.indexOf(q)===i).slice(0,3),add=(v,k)=>{v=Math.round(v*100)/100;if(v>0)f.set(v,(f.get(v)||0)+k)};
+    for(const t of got)for(const[v,e]of t.a){const at=z=>Math.abs(t.x1-z.x1)<hh*1.6;if(at(n.T))add(v,2-e);else if(at(n.P))for(const q of qs)add(v*q,(2-e)*.9)}
+    /* '1 x 5.05' can run together as 15.05: a value with an extra leading digit is never offered, or a wrong receipt could be made to look right */
+    const S=v=>v.toFixed(2),ks=[...f.keys()].map(S),own=r.eq?S(r.money.find(m=>m.t).v):'',a=[...f].filter(([v])=>!ks.some(k=>k!==S(v)&&S(v).slice(1)===k)&&(!own||S(v).length===own.length&&[...S(v)].filter((d,i)=>d!==own[i]).length<2)).sort((a,b)=>b[1]-a[1]).slice(0,5).map(z=>z[0]);if(!r.eq||a.some(v=>!same(v,r.money.find(m=>m.t).v)))r.alts=a}}
+  await w.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''});
+  rows.sort((a,b)=>a.m-b.m);
+ }
+ return rows;
+}
 /* find the column whose amounts add up to an amount printed below them: that proves both the items and the total */
 function readLines(rows,W){
  const all=[];rows.forEach((r,ri)=>r.money.forEach(m=>all.push({...m,ri})));
  if(!all.length)return null;
  const isTotal=r=>/tota|net|amoun|due|اجمالي|إجمالي|المجموع/i.test(r.text)&&!/item|qty/i.test(r.text),cols=[];
- for(const m of all){for(const side of ['x1','x0']){let c=cols.find(c=>c.side===side&&Math.abs(c.x-m[side])<W*.03);if(!c)cols.push(c={side,x:m[side],a:[]});if(!c.a.some(q=>q.ri===m.ri))c.a.push(m)}}
+ for(const m of all){for(const side of ['x1','x0']){let c=cols.find(c=>c.side===side&&Math.abs(c.x-m[side])<W*.03);if(!c)cols.push(c={side,x:m[side],a:[]});if(!c.a.some(q=>q.ri===m.ri)){c.a.push(m);c.x=m[side]}}} /* a column may lean: follow it down */
+ /* rows proved by quantity x price give the column of line totals directly, whatever the photo's shape */
+ const E=all.filter(m=>m.t),low=E.length>2?E[E.length-1].ri:-1;let main=null;
+ if(low>=0){const a=[];rows.forEach((q,ri)=>{if(!q.money.length)return;const mine=all.filter(m=>m.ri===ri);let m=mine.find(m=>m.t);
+   if(!m){const e=E.reduce((x,y)=>Math.abs(rows[y.ri].m-q.m)<Math.abs(rows[x.ri].m-q.m)?y:x),d=(e.x1-e.x0)*.6;m=mine.find(m=>m.x1>e.x0-d&&m.x0<e.x1+d);if(m&&ri<E[0].ri&&!q.code)m=null}
+   if(m&&(m.v||q.code))a.push(m)});if(E.length>=a.filter(m=>m.ri<=low).length*.5)cols.unshift(main={side:'x1',x:0,a})}
  let best=null;
  for(const c of cols)for(let s=0;s<Math.min(3,c.a.length);s++){let sum=0;const f=rows[c.a[s].ri];if(isTotal(f)&&f.money.length===1)continue;const above=new Set(all.filter(m=>m.ri<c.a[s].ri).map(m=>m.ri)).size; /* subtotal + VAT = total is not a list of items: nearly all other amounts would stand above it */
   for(let k=s;k<c.a.length;k++){sum+=c.a[k].v;const n=k-s+1,after=all.filter(m=>m.ri>c.a[k].ri);
    const T=after.find(m=>same(m.v,sum));if(!T||sum<=0||above>2+n*.5)continue;
-   if(c.a[k+1]&&c.a[k+1].ri<T.ri||c.a.length-k>7)continue; /* the total comes right after the last item, with only a few lines below it */
+   if(c.a[k+1]&&c.a[k+1].ri<T.ri||c.a.length-k>10)continue; /* the total comes right after the last item, with only a few lines below it */
    if(n===1&&(!isTotal(rows[T.ri])||isTotal(rows[c.a[k].ri])))continue;
    const more=after.filter(m=>m.ri>=T.ri&&same(m.v,sum*1.15)&&after.some(q=>same(q.v,sum*.15)))[0]; /* VAT added at the end */
    const sc=n*2-s*3+(isTotal(rows[T.ri])?1:0);if(!best||sc>best.sc)best={sc,items:c.a.slice(s,k+1),total:more?more.v:T.v,vat:more?more.v-T.v:0,ok:true}}}
+ if(!best&&main){ /* a few rows are uncertain: which of their readings make the receipt add up to a printed total? */
+  const goal=[...new Set(all.filter(m=>m.ri>low&&!m.t&&m.v>Math.max(...E.map(e=>e.v))).map(m=>m.v))],firm=E.filter(m=>!rows[m.ri].alts),base=firm.reduce((t,m)=>t+m.v,0),un=[];
+  rows.forEach((q,ri)=>{if(q.eq&&!q.alts||ri>low&&!q.code||ri<E[0].ri&&!q.code)return;const m=main.a.find(m=>m.ri===ri),v=[...new Set([...(m?[m.v]:[]),...(q.alts||[])])];if(!v.length)return;if(!q.code&&!q.eq)v[m?'push':'unshift'](0);un.push({ri,v:v.slice(0,5),m})});
+  if(un.length&&un.reduce((t,u)=>t*u.v.length,1)<=2500){let hit=null;const go=(i,sum,cost,p)=>{if(hit&&cost>=hit.cost)return;if(i===un.length){const T=goal.find(g=>Math.abs(cents(g)-cents(sum))<1);if(T)hit={cost,p,T};return}un[i].v.forEach((v,k)=>go(i+1,sum+v,cost+k,[...p,v]))};go(0,base,0,[]);
+   if(hit){const items=[...firm];un.forEach((u,i)=>{if(!hit.p[i])return;const e=E.reduce((x,y)=>Math.abs(y.ri-u.ri)<Math.abs(x.ri-u.ri)?y:x);items.push({v:hit.p[i],x0:u.m?u.m.x0:e.x0,x1:u.m?u.m.x1:e.x1,c:70,ri:u.ri})});items.sort((a,b)=>a.ri-b.ri);best={items,total:hit.T,vat:0,ok:true}}}
+ }
  if(!best){ /* does not add up: take the last word TOTAL (or the largest amount) and the fullest column above it */
-  const after=all.filter(m=>isTotal(rows[m.ri])),T=(after.length?after:all).reduce((a,m)=>m.v>a.v?m:a);
+  const tail=low<0?[]:all.filter(m=>m.ri>low&&rows[m.ri].money.length===1&&m.v>Math.max(...E.map(e=>e.v))),twice=tail.filter(m=>tail.some(q=>q!==m&&same(q.v,m.v)));
+  let after=all.filter(m=>isTotal(rows[m.ri])&&!m.t&&m.ri>low);if(!after.length){const s=main?main.a.filter(m=>m.ri<=low).reduce((t,m)=>t+m.v,0):0;after=twice.length?[twice[0]]:tail.length?[tail.reduce((a,m)=>Math.abs(m.v-s)<Math.abs(a.v-s)?m:a)]:[]}
+  const T=(after.length?after:all).reduce((a,m)=>m.v>a.v?m:a);
   /* no word for total, and the largest amount looks like an item: the photos do not show the total */
-  const noTotal=!after.length&&(rows[T.ri].money.length>1||T.v<.6*all.filter(m=>m.ri<T.ri).reduce((t,m)=>Math.max(t,m.v),0)+0||rows.slice(T.ri+1).filter(q=>q.money.length>1).length>1);if(noTotal)T.last=true;
+  const noTotal=!after.length&&(low>=0||rows[T.ri].money.length>1||T.v<.6*all.filter(m=>m.ri<T.ri).reduce((t,m)=>Math.max(t,m.v),0)+0||rows.slice(T.ri+1).filter(q=>q.money.length>1).length>1);if(noTotal)T.last=true;
   const cs=cols.map(c=>c.a.filter(m=>(T.last||m.ri<T.ri)&&!isTotal(rows[m.ri]))).sort((a,b)=>b.length-a.length||b.reduce((t,m)=>t+m.v,0)-a.reduce((t,m)=>t+m.v,0));let c=cs[0]||[];
   /* the fullest column can be the price of one piece. In the column of line totals no amount is smaller than its neighbour, and some are larger */
   for(const d of cs){if(d.length<Math.max(1,cs[0].length*.35))continue;const both=d.map(m=>[m.v,(c.find(q=>q.ri===m.ri)||{}).v]).filter(q=>q[1]!==undefined);if(both.some(q=>q[0]>q[1]+.01)&&both.filter(q=>q[0]>=q[1]-.01).length>=both.length*.8)c=d}
+  if(main)c=main.a.filter(m=>m.ri<=low||m.ri<T.ri&&rows[m.ri].code)
   best={items:c,total:T.last?0:T.v,vat:0,ok:false,end:T.last?rows.length:T.ri};
  }
+ best.items=best.items.filter(m=>m.v||rows[m.ri].code); /* discount 0.00 is not an item */
  const tax=m=>/\bvat\b|\btax\b|ضريب/i.test(rows[m.ri].text)&&!rows[m.ri].ints.includes(1);
  while(best.items.length>1&&tax(best.items[best.items.length-1]))best.vat+=best.items.pop().v;
  const lines=best.items.map(m=>{const r=rows[m.ri],pv=rows[m.ri-1],nx=rows[m.ri+1],l={v:m.v,c:m.c,x0:Math.min(r.x0,m.x0),x1:Math.max(r.x1,m.x1),y0:r.y0,y1:r.y1,code:r.code||pv&&!pv.money.length&&pv.code||nx&&!nx.money.length&&nx.code||'',qty:1,unit:m.v};
@@ -834,7 +931,7 @@ let rcAppend=null;
 $('rcMore').onclick=async()=>{const p=R&&R.parts;if(!p)return;if(R.touched&&!await ask('إضافة صورة تكملة','ستُقرأ الفاتورة كلها من جديد، وتضيع الأسعار التي عدّلتها هنا.'))return;rcFor=R.trip||null;rcAppend=p;$('rcFile').click()};
 $('rcBtn').onclick=()=>{rcFor=null;rcAppend=null;$('rcFile').click()};
 $('rcFile').onchange=async e=>{
- const files=[...e.target.files].slice(0,8),to=rcFor,had=rcAppend||[];e.target.value='';rcAppend=null;if(!files.length)return;const run=++rcRun;R=null;$('rcMore').hidden=$('rcPhoto').hidden=true;$('rcGaps').innerHTML='';
+ const files=byName([...e.target.files]).slice(0,8),to=rcFor,had=rcAppend||[];e.target.value='';rcAppend=null;if(!files.length)return;const run=++rcRun;R=null;$('rcMore').hidden=$('rcPhoto').hidden=true;$('rcGaps').innerHTML='';
  const box=$('rc'),say=t=>{if(run===rcRun)$('rcSum').innerHTML='<b>'+t+'</b>'};box.hidden=false;$('rcList').innerHTML='';$('rcFoot').hidden=true;say('يجهّز صورة الفاتورة…');box.scrollIntoView({block:'start'});
  let w=null;
  try{
@@ -843,7 +940,8 @@ $('rcFile').onchange=async e=>{
   const parts=[...had];
   for(let i=0;i<files.length;i++){say(files.length>1?'يقرأ الصورة '+(i+1)+' من '+files.length+'…':'يقرأ الأسعار… (قد يأخذ نصف دقيقة)');const p=await readPhoto(w,files[i],()=>run===rcRun);if(run!==rcRun)return;parts.push(...p.map((q,n)=>({...q,photo:p[0]===q?1:0})))}
   const use=parts.filter(p=>p.rows.length),ok=()=>run===rcRun;let J=use.length?joinParts(use):null;
-  if(J&&!J.proved&&J.r&&J.r.total>0){say('يعيد قراءة الأسطر غير الواضحة…');await lookAgain(w,use,ok);if(!ok())return;const K=joinParts(use.map(p=>({...p,rows:p.rows2})));if(K.proved)J=K} /* used only when it makes the receipt add up */
+  if(J&&!J.proved&&J.r&&J.r.total>0){say('يعيد قراءة الأسطر غير الواضحة…');if(use.some(p=>p.rows.filter(r=>r.eq).length>2)){for(const p of use){const i=new Image(),u=URL.createObjectURL(p.blob);i.src=u;await i.decode();const t=document.createElement('canvas');t.width=p.w;t.height=p.h;t.getContext('2d').drawImage(i,0,0);URL.revokeObjectURL(u);await proveRows(w,t,p.rows,true);t.width=0;if(!ok())return}J=joinParts(use)}
+   if(!J.proved){await lookAgain(w,use,ok);if(!ok())return;const K=joinParts(use.map(p=>({...p,rows:p.rows2})));if(K.proved)J=K}} /* used only when it makes the receipt add up */
   const r=J&&J.r;
   if(!r||!r.lines.length){say('ما ظهرت أسعار في الصورة. افرد الفاتورة، وقرّب الكاميرا حتى تملأ الفاتورة الشاشة، ثم أعد التصوير.');return}
   const c=await paintParts(J);r.parts=parts;r.loose=J.proved?0:J.loose.length;if(run!==rcRun)return;
