@@ -306,11 +306,11 @@ function grab(whole,H,mask,inv,ink){
  cx.drawImage(vid,sx,sy,sw,sh,0,0,cv.width,cv.height);
  if(mask){cx.fillStyle='#fff';cx.fillRect((mask.x-sx)*k-6,(mask.y-sy)*k-6,mask.width*k+12,mask.height*k+12)}
  const d=cx.getImageData(0,0,cv.width,cv.height),a=d.data,hs=new Array(256).fill(0);
- for(let i=0;i<a.length;i+=4){const g=ink?Math.max(a[i],a[i+1],a[i+2]):(.3*a[i]+.59*a[i+1]+.11*a[i+2])|0;a[i]=g;hs[g]++}
+ for(let i=0;i<a.length;i+=4){const g=ink===1?Math.max(a[i],a[i+1],a[i+2]):(.3*a[i]+.59*a[i+1]+.11*a[i+2])|0;a[i]=g;hs[g]++}
  const otsu=n=>{let tot=0,sum=0;for(let i=0;i<n;i++){tot+=hs[i];sum+=i*hs[i]}
   let sB=0,wB=0,mx=0,th=n>>1;for(let t=0;t<n;t++){wB+=hs[t];if(!wB)continue;const wF=tot-wB;if(!wF)break;sB+=t*hs[t];const v=wB*wF*((sB/wB)-(sum-sB)/wF)**2;if(v>mx){mx=v;th=t}}return th};
  /* ink: keep only black print, drop coloured logos and frames that touch it */
- let th=otsu(256);if(ink)th=otsu(th+1);
+ let th=otsu(256);if(ink===1)th=otsu(th+1);
  const W=cv.width,Hh=cv.height,bw=new Uint8Array(W*Hh);
  for(let j=0;j<bw.length;j++){let v=a[j*4]>th?1:0;if(inv)v=1-v;bw[j]=v}
  /* dark areas touching the edge are background (shelf), not text: paint them white */
@@ -430,11 +430,12 @@ function priceRows(m,small){
   const a=row[0],z=row[row.length-1];
   const sign=m.out.some(s=>s.h>h*.4&&s.h<h*1.6&&s.y0<a.y1&&s.y1>a.y0&&(s.x0>=z.x1-2&&s.x0-z.x1<h*1.6||s.x1<=a.x0+2&&a.x0-s.x1<h*1.3)&&isRiyal(m,s));
   /* something digit-like next to the row that is not part of it: the number may be incomplete */
-  const side=(lo,hi,left)=>m.out.some(s=>!row.includes(s)&&s.h>h*lo&&s.h<h*hi&&s.w<h*1.3&&s.y0<a.y1-h*.3&&s.y1>a.y0+h*.3&&(!left&&s.x0>=z.x1-2&&s.x0-z.x1<h*1.3||s.x1<=a.x0+2&&a.x0-s.x1<h*.8)&&!isRiyal(m,s));
-  rows.push({row,h,sign,cutOff:side(.82,1.2,true),crowded:side(.4,1.4)});
+  const side=(lo,hi,left,far=.8)=>m.out.some(s=>!row.includes(s)&&s.h>h*lo&&s.h<h*hi&&s.w<h*1.3&&s.y0<a.y1-h*.3&&s.y1>a.y0+h*.3&&(!left&&s.x0>=z.x1-2&&s.x0-z.x1<h*1.3||s.x1<=a.x0+2&&a.x0-s.x1<h*far)&&!isRiyal(m,s));
+  rows.push({row,h,sign,cutOff:side(.82,1.2,true),crowded:side(.4,1.4,false,1.5)});
  }
  const score=o=>o.h*(o.sign?2:1)*(small&&o.row.some((s,i)=>i&&point(m,o.h,o.row[i-1],s))?9:1);
- return rows.sort((a,b)=>score(b)-score(a)).slice(0,small?8:3);
+ const digits=o=>small||o.row.some(s=>Math.max(...classify(m,s).slice(0,10))>.3)?1:0; /* shelves, bars and pictures are often taller than the price: look at likely digits first */
+ return rows.sort((a,b)=>digits(b)-digits(a)||score(b)-score(a)).slice(0,small?8:4);
 }
 /* draw only the given shapes, enlarged on white, and read them as one line of digits */
 async function readDigits(w,m,row,sx=1){
@@ -448,6 +449,8 @@ async function readDigits(w,m,row,sx=1){
 }
 async function readRow(w,m,{row,h,sign,cutOff,crowded}){
  let best=null;
+ /* these are the small halalas of a bigger number on their left: not a price of their own */
+ {const a=row[0];if(row.length===2&&m.out.some(s=>s.h>h*1.13&&s.h<h*2.3&&s.w<s.h&&s.x1<a.x0&&a.x0-s.x1<h*1.3&&Math.abs(s.y1-a.y1)<h*.2&&point(m,s.h,s,a)))return null}
  /* whole row first, then without what a wide gap separates from it (SR, ريال …) */
  const cuts=[row],at=row.findIndex((s,i)=>i&&point(m,h,row[i-1],s));
  if(at>0&&row.length-at>2&&row[at+2].x0-row[at+1].x1>h*.22)cuts.push(row.slice(0,at+2)); /* a price has two decimals at most: what follows them is ريال or SR */
@@ -458,18 +461,22 @@ async function readRow(w,m,{row,h,sign,cutOff,crowded}){
   let dot=0,mark=null;for(let i=1;i<r.length;i++){const p=point(m,h,r[i-1],r[i]);if(p&&(!mark||p.n>mark.n)){dot=i;mark=p}}
   /* small halalas raised beside the number */
   const sup=dot?[]:m.out.filter(s=>s.h>h*.25&&s.h<h*.8&&s.w<s.h&&s.w>s.h*.15&&s.x0>=z.x1-h*.05&&s.x1<z.x1+h*1.5&&s.y0>z.y0-h*.2&&s.y0<z.y0+h*.35&&!isRiyal(m,s)).sort((p,q)=>p.x0-q.x0);
+  /* smaller halalas after the point, standing on the same line: 3.95 with a big 3 */
+  const low=dot?[]:m.out.filter(s=>s.h>h*.45&&s.h<h*.88&&s.w<s.h&&s.w>s.h*.12&&s.x0>z.x1&&s.x1<z.x1+h*2.4&&Math.abs(s.y1-z.y1)<h*.1+(s.x0-z.x1)*.12&&!isRiyal(m,s)).sort((p,q)=>p.x0-q.x0),small=low.length>1&&Math.abs(low[0].h-low[1].h)<h*.1&&low[1].x0-low[0].x1<low[0].h*.5&&!(low[2]&&low[2].x0-low[1].x1<low[1].h*.35)&&point(m,h,z,low[0])?low.slice(0,2):null;
   const q=await readDigits(w,m,mark?[...r,mark]:r);if(q.t.length!==r.length||q.c<60){ /* Tesseract lost a digit: trust the classifier when it is clear about every shape */
    const g=r.map(s=>{const p=classify(m,s),k=p.indexOf(Math.max(...p));return[k,p[k]]});if(g.length<3||g.some(x=>x[0]>9||x[1]<.8))continue;q.t=g.map(x=>x[0]).join('');q.c=Math.min(...g.map(x=>x[1]))*100}
   let t=q.t,c=q.c;
   /* second opinion: Tesseract sometimes takes a clear 9 for 2 */
   const agree=r.every((s,i)=>{const p=classify(m,s),k=p.indexOf(Math.max(...p));return k>9||p[k]<.5||k===+q.t[i]});
   if(dot){if(r.length-dot>2)continue;t=t.slice(0,dot)+'.'+t.slice(dot)}
-  else if(sup.length===2&&Math.abs(sup[0].h-sup[1].h)<h*.1){const u=await readDigits(w,m,sup);if(u.t.length===2&&u.c>=60){t+='.'+u.t;c=Math.min(c,u.c)}}
+  else if(!small&&sup.length===2&&Math.abs(sup[0].h-sup[1].h)<h*.1){const u=await readDigits(w,m,sup);if(u.t.length===2&&u.c>=60){t+='.'+u.t;c=Math.min(c,u.c)}}
+  if(small){const u=await readDigits(w,m,small,1);if(u.t.length!==2||u.c<60)continue;t+='.'+u.t;c=Math.min(c,u.c)}
+  const firm=r.every((s,i)=>{const p=classify(m,s);return p.indexOf(Math.max(...p))===+q.t[i]&&p[+q.t[i]]>=.5});
   const v=parseFloat(t),dec=t.includes('.');
   if(!(v>=.25&&v<=5000)||(!dec&&t.length>=4))continue;
   /* a whole number is trusted only when the riyal sign is beside it */
   /* 10 and ١٥ look the same to Tesseract: be sure the shapes are western */
-  const p={v,dec,rank:h*(sign?2:1),sure:c>=80&&agree&&script(m,r)<-1.5&&(dec?!cutOff&&t.split('.')[1].length===2:sign&&r===row&&!crowded&&!sup.length)};
+  const p={v,dec,firm,rank:h*(sign?2:1),sure:c>=80&&agree&&script(m,r)<-1.5&&(dec?!cutOff&&t.split('.')[1].length===2:sign&&r===row&&!crowded&&!sup.length)};
   /* what was cut away must not be digits itself (after two decimals it cannot be) */
   if(p.sure&&r!==row)for(const s of row.filter(s=>!r.includes(s)&&!(dot&&r.length-dot===2&&s.x0>=z.x1))){if(s.w<h*.5){p.sure=false;break}const u=await readDigits(w,m,[s]);if(u.t.length===1&&u.c>=60){p.sure=false;break}}
   if(p.sure)return p;best=best||p;
@@ -540,11 +547,12 @@ function settle(found,W){
  return null;
 }
 async function readPrice(whole,mask,W=0){
- const w=await getOcr();let best=null;const found=[];
+ const w=await getOcr();let best=null;const found=[],near=[];
  if(W&&mask){const p=await readScale(w,mask,W);if(p&&(p.sure||W===1000||mask.width<vid.videoWidth*.34))return p;if(mask.width<vid.videoWidth*.34)return null;if(p)best={...p,k:9}}
  await w.setParameters({tessedit_pageseg_mode:'7'});
- try{for(const [H,inv,ink] of [[480,0,0],[480,1,0],[960,0,1]]){const c=grab(whole,H,mask,inv,ink);if(!c)return null;const m=shapes(c),ar=arabicPrices(m),keep=p=>{const k=p.rank/H;if(!best||k>best.k)best={...p,k}};
-   const take=p=>{if(W){found.push(p);const q=settle(found,W);if(q)return q;if(p.dec)keep({...p,sure:false});return null}if(p.sure&&!ink)return p;keep(ink?{...p,sure:false}:p);return null} /* specks can pass for a decimal point in the enlarged picture: ask, unless a scale barcode confirms it */;
+ try{for(const [H,inv,ink] of [[480,0,0],[480,1,0],...(mask?[[960,0,2]]:[]),[960,0,1]]){const c=grab(whole,H,mask,inv,ink);if(!c)return null;const m=shapes(c),ar=arabicPrices(m),keep=p=>{const k=p.rank/H*(p.dec?4:1); /* a number with halalas is a likelier price than a lone big digit */if(!best||k>best.k)best={...p,k}};
+   const take=p=>{if(W){found.push(p);const q=settle(found,W);if(q)return q;if(p.dec)keep({...p,sure:false});return null}if(p.sure&&!ink)return p;if(p.sure&&p.dec&&p.firm&&mask){if(near.some(q=>q.ink!==ink&&cents(q.v)===cents(p.v)))return p;near.push({v:p.v,ink})} /* close-up of the label: two different pictures of it must give the same price */
+    keep(ink?{...p,sure:false}:p);return null} /* specks can pass for a decimal point in the enlarged picture: ask, unless confirmed */;
    if(ar[0]){const q=take(ar[0]);if(q)return q}
    for(const r of priceRows(m,!!ink)){const p=await readRow(w,m,r),q=p&&take(p);if(q)return q}}}
  finally{await w.setParameters({tessedit_pageseg_mode:'11'})}
@@ -570,8 +578,9 @@ async function onCode(code,box){
  else if(box&&box.width<vid.videoWidth*.34&&far<2){far++;lastCode='';status('قرّب الكاميرا من الملصق حتى يملأ المربع، ما زال السعر صغيرًا')}
  else{far=0;pending=code;$('askT').textContent=p&&scaleValue(code)?'ملصق ميزان: تأكد أن هذا سعر العبوة وليس سعر الكيلو، ثم اضغط «أضف»':p?'تأكد من السعر واضغط «أضف» (يتذكره للمرة القادمة)':'ما قدرت أقرأ السعر — اكتبه مرة واحدة وسأتذكره';$('aName').value='';$('aPrice').value=p?p.v:'';$('ask').hidden=false;$('ask').scrollIntoView({block:'nearest'});status(p?'هل السعر <b class="n">'+fmt(p.v)+'</b>؟ أكّده تحت':'ما ظهر السعر بوضوح. اكتبه تحت مرة واحدة');nameFor(code).then(()=>{const mm=S.memory[code];if(mm&&mm.name&&!$('aName').value)$('aName').value=mm.name})}
 }
-$('ask').onsubmit=e=>{e.preventDefault();const p=num($('aPrice').value);if(!(p>0)){$('aPrice').focus();return}addItem($('aName').value||'منتج '+pending.slice(-4),p,1,pending,true);$('ask').hidden=true;pending=null;beep();toast('أُضيف وحُفظ سعره',true)};
-$('aSkip').onclick=()=>{$('ask').hidden=true;pending=null};
+const NOBAR='-';
+$('ask').onsubmit=e=>{e.preventDefault();const p=num($('aPrice').value);if(!(p>0)){$('aPrice').focus();return}if(pending===NOBAR){addItem($('aName').value,p,1);$('ask').hidden=true;pending=null;lastBar=Date.now()-1700;beep();toast('أُضيف '+fmt(p)+' ريال',true);status('أُضيف. وجّه الكاميرا على البطاقة التالية');return}addItem($('aName').value||'منتج '+pending.slice(-4),p,1,pending,true);$('ask').hidden=true;pending=null;beep();toast('أُضيف وحُفظ سعره',true)};
+$('aSkip').onclick=()=>{$('ask').hidden=true;pending=null;lastBar=Date.now()-1700};
 
 /* The camera's own picture is often too sharp and noisy for the barcode reader: shrinking it and enlarging it again finds many more.
    A barcode can also be misread into another valid number, so a code counts only when two different pictures agree on it */
@@ -592,6 +601,16 @@ async function findCode(){
   const c=text(q),ok=c&&(first&&r||c===codeSeen);codeSeen=c;if(!ok)return null}
  const b=q.boundingBox;return{code:text(q),box:{x:b.x/k,y:b.y/k,width:b.width/k,height:b.height/k}};
 }
+/* barcode mode, but the label has none (offers, signs): read the price in the frame and offer it */
+let lastBar=0,offered=null,noPrev=null;
+async function noBarcode(){
+ const q=await readPrice(false).catch(()=>null),p=q&&q.sure?q.v:null;
+ if(p===null){if(!noPrev)offered=null;noPrev=null;return}
+ if(p===offered)return;
+ if(noPrev!==p){noPrev=p;status('ما ظهر باركود. يتأكد من السعر <b class="n">'+fmt(p)+'</b>…');return}
+ if((await findCode())||mode!=='bar'||!running)return;
+ offered=p;noPrev=null;pending=NOBAR;$('askT').textContent='بطاقة بلا باركود: تأكد من السعر واضغط «أضف»';$('aName').value='';$('aPrice').value=p;$('ask').hidden=false;$('ask').scrollIntoView({block:'nearest'});beep();status('هل السعر <b class="n">'+fmt(p)+'</b>؟ أكّده تحت');
+}
 async function loop(){
  if(!running)return;
  if(!busy&&vid.readyState>=2&&!pending){
@@ -600,6 +619,7 @@ async function loop(){
    if(mode==='bar'){
     const {code='',box=null}=await findCode()||{};
     const now=Date.now();
+    if(code)lastBar=now;else if(now-lastBar>2500)await noBarcode();
     if(code){if(code!==lastCode||now-lastSeen>2500){lastCode=code;lastSeen=now;await onCode(code,box)}lastSeen=Date.now()}
    }else{
     const q=await readPrice(false).catch(()=>null),p=q&&q.sure?q.v:null;
