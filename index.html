@@ -33,7 +33,7 @@ h2{font-size:18px;margin:24px 0 8px}
 .flash{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);background:var(--ok);color:#fff;border-radius:16px;padding:10px 18px;font-size:22px;font-weight:700;z-index:3;text-align:center;opacity:0;transition:opacity .2s;pointer-events:none;max-width:86%}
 .flash.on{opacity:1}
 .start{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:4;background:#0b0b0c;padding:20px;text-align:center}
-.start[hidden]{display:none}
+[hidden]{display:none!important}
 .start p{color:#b9bbc0;margin:0;max-width:30em}
 button{font:inherit;border-radius:14px;min-height:44px;padding:10px 14px;cursor:pointer;background:var(--card);color:var(--ink);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;gap:8px}
 button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
@@ -93,6 +93,9 @@ dialog::backdrop{background:#0008}
 .tOk{color:light-dark(#0f7a3d,#4fd08a);font-size:14px}.tBad{color:light-dark(#c62828,#ff8a80);font-size:14px}.tBody ol{list-style:none;margin:8px 0;padding:0}.tBody ol li{display:flex;justify-content:space-between;gap:10px;padding:6px 0}
 .rcv.warn{border-color:#e08600;background:#e0860018}#rcGaps ul{list-style:none;margin:0;padding:0}.gap{border-inline-start:4px solid #e08600;padding-inline-start:8px}.rcr .gAdd{width:auto;padding:0 12px}.rcScroll{max-height:60vh;overflow:auto;border:1px solid var(--line);border-radius:10px}#rcView{position:relative}#rcImg{display:block;width:100%}#rcMarks i{position:absolute;left:0;right:0;pointer-events:none}#rcMarks .got{background:#1fbf6540}#rcMarks .lost{background:#e0860055}
 #rcPhoto{margin:10px 0}#rcPhoto summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+.shoot{display:flex;gap:8px;margin:8px 0}.shoot button{flex:1;min-height:52px}.shoot .pri{flex:2;font-size:18px}
+#shList{list-style:none;margin:8px 0 0;padding:0}.sh{display:grid;grid-template-columns:96px 1fr;gap:10px;padding:10px 0;border-top:1px solid var(--line,#ccc)}
+.sh img{width:96px;height:96px;object-fit:cover;border-radius:10px}.sh .row2{display:flex;gap:6px;margin-top:6px}.sh input{min-width:0;width:100%}.sh .row2 button{flex:none;padding:0 14px}
 </style>
 </head>
 <body>
@@ -119,6 +122,11 @@ dialog::backdrop{background:#0008}
  <button id="mPrice" aria-pressed="false">السعر فقط</button>
  <button id="manBtn" aria-pressed="false">يدوي</button>
 </div>
+
+<div class="shoot"><button id="shBtn" class="pri">📷 صوّر البطاقة</button><button id="shPick">من الاستوديو</button></div>
+<input type="file" id="shCam" accept="image/*" capture="environment" hidden>
+<input type="file" id="shFile" accept="image/*" multiple hidden>
+<section class="panel" id="shots" aria-label="صور البطاقات" hidden><b id="shT" role="status"></b><ul id="shList"></ul><button id="shAll" class="pri" style="width:100%" hidden></button></section>
 
 <form class="panel" id="ask" hidden>
  <b id="askT">منتج جديد — اكتب سعره مرة واحدة وسيتذكره</b>
@@ -257,6 +265,7 @@ $('man').onsubmit=e=>{e.preventDefault();const p=num($('mP').value);if(!(p>0)){$
 /* ===== live scanner ===== */
 const vid=$('vid'),frame=$('frame'),st=$('st');
 let mode='bar',running=false,busy=false,stream=null,detector=null,ocr=null,ocrP=null;
+let cam=vid; /* what the price reader looks at: the live video, or a photo (see readShot) */
 let far=0,farCode='',lastCode='',lastSeen=0,pending=null,lockPrice=null,prevRead=null;
 $('mBar').onclick=()=>setMode('bar');$('mPrice').onclick=()=>setMode('price');
 function setMode(m){mode=m;$('mBar').setAttribute('aria-pressed',m==='bar');$('mPrice').setAttribute('aria-pressed',m==='price');prevRead=null;lockPrice=null;status(m==='bar'?'وجّه الكاميرا على بطاقة السعر (الباركود والسعر)':'وجّه الكاميرا على رقم السعر داخل المربع')}
@@ -297,14 +306,14 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream){st
 /* frame -> cleaned black/white image for reading the price */
 const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
 function grab(whole,H,mask,inv,ink){
- const vw=vid.videoWidth,vh=vid.videoHeight;if(!vw)return null;
+ const vw=cam.videoWidth,vh=cam.videoHeight;if(!vw)return null;
  let sx=0,sy=0,sw=vw,sh=vh;
- if(!whole){const r=vid.getBoundingClientRect(),s=Math.max(r.width/vw,r.height/vh),ox=(vw*s-r.width)/2,oy=(vh*s-r.height)/2,b=frame.getBoundingClientRect();sx=(b.left-r.left+ox)/s;sy=(b.top-r.top+oy)/s;sw=b.width/s;sh=b.height/s}
+ if(!whole){const r=cam.getBoundingClientRect(),s=Math.max(r.width/vw,r.height/vh),ox=(vw*s-r.width)/2,oy=(vh*s-r.height)/2,b=frame.getBoundingClientRect();sx=(b.left-r.left+ox)/s;sy=(b.top-r.top+oy)/s;sw=b.width/s;sh=b.height/s}
  let k=H/Math.min(sw,sh);
  /* small print: work on the area around the barcode, enlarged so that the barcode is always about the same size */
  if(ink&&mask&&mask.width>40){const B=mask.width,cy=mask.y+mask.height/2,x0=Math.max(0,mask.x-1.6*B),y0=Math.max(0,cy-1.3*B);sw=Math.min(vw,mask.x+2.6*B)-x0;sh=Math.min(vh,cy+1.3*B)-y0;sx=x0;sy=y0;k=Math.min(500/B,1800/sw)}
  cv.width=Math.round(sw*k);cv.height=Math.round(sh*k);
- cx.drawImage(vid,sx,sy,sw,sh,0,0,cv.width,cv.height);
+ cx.drawImage(cam,sx,sy,sw,sh,0,0,cv.width,cv.height);
  if(mask){cx.fillStyle='#fff';cx.fillRect((mask.x-sx)*k-6,(mask.y-sy)*k-6,mask.width*k+12,mask.height*k+12)}
  const d=cx.getImageData(0,0,cv.width,cv.height),a=d.data,hs=new Array(256).fill(0);
  for(let i=0;i<a.length;i+=4){const g=ink===1?Math.max(a[i],a[i+1],a[i+2]):(.3*a[i]+.59*a[i+1]+.11*a[i+2])|0;a[i]=g;hs[g]++}
@@ -502,8 +511,8 @@ function straighten(src){
 }
 /* shop-scale label: even light, no coloured print, straightened. Then read every number on it and let the barcode's weight judge */
 function labelImage(m,lo){
- const vw=vid.videoWidth,vh=vid.videoHeight,B=m.width,cy=m.y+m.height/2,x0=Math.max(0,m.x-1.7*B),y0=Math.max(0,cy-1.3*B),sw=Math.min(vw,m.x+1.7*B)-x0,sh=Math.min(vh,cy+1.3*B)-y0,k=Math.min(500/B,1800/sw);
- const c=document.createElement('canvas');c.width=Math.round(sw*k);c.height=Math.round(sh*k);const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(vid,x0,y0,sw,sh,0,0,c.width,c.height);
+ const vw=cam.videoWidth,vh=cam.videoHeight,B=m.width,cy=m.y+m.height/2,x0=Math.max(0,m.x-1.7*B),y0=Math.max(0,cy-1.3*B),sw=Math.min(vw,m.x+1.7*B)-x0,sh=Math.min(vh,cy+1.3*B)-y0,k=Math.min(500/B,1800/sw);
+ const c=document.createElement('canvas');c.width=Math.round(sw*k);c.height=Math.round(sh*k);const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(cam,x0,y0,sw,sh,0,0,c.width,c.height);
  return straighten(flat(c,80,lo,.3,true));
 }
 let scaleTry=0,votes=[]; /* votes: every reading of the label now in view, over several camera frames */
@@ -549,7 +558,7 @@ function settle(found,W){
 }
 async function readPrice(whole,mask,W=0){
  const w=await getOcr();let best=null;const found=[],near=[];
- if(W&&mask){const p=await readScale(w,mask,W);if(p&&(p.sure||W===1000||mask.width<vid.videoWidth*.34))return p;if(mask.width<vid.videoWidth*.34)return null;if(p)best={...p,k:9}}
+ if(W&&mask){const p=await readScale(w,mask,W);if(p&&(p.sure||W===1000||mask.width<cam.videoWidth*.34))return p;if(mask.width<cam.videoWidth*.34)return null;if(p)best={...p,k:9}}
  await w.setParameters({tessedit_pageseg_mode:'7'});
  try{for(const [H,inv,ink] of [[480,0,0],[480,1,0],...(mask?[[960,0,2]]:[]),[960,0,1]]){const c=grab(whole,H,mask,inv,ink);if(!c)return null;const m=shapes(c),ar=arabicPrices(m),keep=p=>{const k=p.rank/H*(p.dec?4:1); /* a number with halalas is a likelier price than a lone big digit */if(!best||k>best.k)best={...p,k}};
    const take=p=>{if(W){found.push(p);const q=settle(found,W);if(q)return q;if(p.dec)keep({...p,sure:false});return null}if(p.sure&&!ink)return p;if(p.sure&&p.dec&&p.firm&&mask){if(near.some(q=>q.ink!==ink&&cents(q.v)===cents(p.v)))return p;near.push({v:p.v,ink})} /* close-up of the label: two different pictures of it must give the same price */
@@ -614,7 +623,7 @@ async function noBarcode(){
 }
 async function loop(){
  if(!running)return;
- if(!busy&&vid.readyState>=2&&!pending){
+ if(!busy&&!shotBusy&&vid.readyState>=2&&!pending){
   busy=true;
   try{
    if(mode==='bar'){
@@ -636,6 +645,77 @@ async function loop(){
   busy=false;
  }
  setTimeout(loop,mode==='bar'?180:400);
+}
+
+/* ===== photo of a price card: no need to aim. Find the card anywhere in the picture ===== */
+let shotBusy=false;const shots=[]; /* {id,file,url,state:'wait'|'read'|'ask',code,price,name} */
+$('shBtn').onclick=()=>{ /* the phone's camera app needs the camera to itself */
+ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;running=false;$('start').hidden=false;$('startMsg').textContent='للتصوير مرة أخرى اضغط «صوّر البطاقة» تحت، أو ارجع للمسح المباشر من هنا.'}
+ $('shCam').click()};
+$('shPick').onclick=()=>$('shFile').click();
+$('shCam').onchange=$('shFile').onchange=e=>{const f=byName([...e.target.files]).slice(0,30);e.target.value='';if(!f.length)return;for(const file of f)shots.push({id:uid(),file,url:'',state:'wait',code:'',price:0,name:''});renderShots();$('shots').scrollIntoView({block:'nearest'});runShots()};
+async function runShots(){
+ if(shotBusy)return;shotBusy=true;
+ try{for(let s;s=shots.find(s=>s.state==='wait');){
+  s.state='read';renderShots();while(busy)await new Promise(r=>setTimeout(r,50));
+  let q=null;try{q=await readShot(s)}catch(e){}finally{cam=vid}
+  s.file=null;if(!shots.includes(s))continue; /* removed while it was being read */
+  const m=q&&q.code&&S.memory[q.code],known=m&&m.ok&&m.price>0;
+  if(q&&q.code&&(known||q.sure)){const p=known?m.price:q.v,n=m&&m.name||'منتج '+q.code.slice(-4);addItem(n,p,1,q.code);beep();toast('أُضيف '+fmt(p)+' ريال',true);if(!known)nameFor(q.code);dropShot(s)}
+  else{Object.assign(s,{state:'ask',code:q&&q.code||'',price:q&&q.v||0,name:m&&m.name||''})}
+  renderShots()}}
+ finally{shotBusy=false;cam=vid;renderShots()}
+}
+function dropShot(s){const i=shots.indexOf(s);if(i>=0)shots.splice(i,1);if(s.url)URL.revokeObjectURL(s.url)}
+/* only add what is new and change what changed: typing in one row must survive the next photo */
+function renderShots(){
+ const L=$('shList');for(const li of [...L.children])if(!shots.some(s=>s.id===li.dataset.id&&s.state===li.dataset.s))li.remove();
+ shots.forEach((s,i)=>{if([...L.children].some(l=>l.dataset.id===s.id))return;const li=document.createElement('li');li.className='sh';li.dataset.id=s.id;li.dataset.s=s.state;
+  li.innerHTML=(s.url?'<img alt="صورة البطاقة" src="'+s.url+'">':'<span></span>')+(s.state==='ask'?'<form><div class="small">'+(s.price?'تأكد من السعر ثم اضغط «أضف»':'السعر غير واضح في الصورة. اكتبه هنا')+'</div><div class="row2"><input name="n" aria-label="الاسم" placeholder="الاسم (اختياري)" autocomplete="off"></div><div class="row2"><input name="p" class="n" aria-label="السعر" inputmode="decimal" placeholder="0.00" autocomplete="off"><button class="pri">أضف</button><button type="button" data-a="x" aria-label="احذف الصورة">×</button></div></form>':'<div class="small">'+(s.state==='read'?'يقرأ البطاقة…':'في الانتظار')+'</div>');
+  if(s.state==='ask'){const f=li.querySelector('form');f.n.value=s.name;f.p.value=s.price||''}
+  L.insertBefore(li,L.children[i]||null)});
+ const a=shots.filter(s=>s.state==='ask').length,w=shots.length-a,ready=[...L.querySelectorAll('form')].filter(f=>num(f.p.value)>0).length;
+ $('shots').hidden=!shots.length;$('shT').textContent=(w?'يقرأ… بقي '+w:'')+(w&&a?' — ':'')+(a?'للتأكيد: '+a:'');$('shAll').hidden=ready<2||w>0;$('shAll').textContent='أضف الكل ('+ready+')';
+}
+function takeShot(li){const s=shots.find(s=>s.id===li.dataset.id),f=li.querySelector('form'),p=f?num(f.p.value):0;if(!s||!(p>0))return 0;addItem(f.n.value||(s.code?'منتج '+s.code.slice(-4):''),p,1,s.code,true);if(s.code&&!f.n.value)nameFor(s.code);dropShot(s);return p}
+$('shList').addEventListener('submit',e=>{e.preventDefault();const li=e.target.closest('li'),p=takeShot(li);if(!p){e.target.p.focus();return toast('اكتب السعر')}beep();toast('أُضيف '+fmt(p)+' ريال',true);renderShots()});
+$('shList').addEventListener('click',e=>{if(e.target.dataset.a!=='x')return;const s=shots.find(s=>s.id===e.target.closest('li').dataset.id);if(s)dropShot(s);renderShots()});
+$('shList').addEventListener('input',()=>renderShots());
+$('shAll').onclick=()=>{let n=0;for(const li of [...$('shList').children])if(takeShot(li))n++;if(n){beep();toast('أُضيف '+n+' منتجات')}renderShots()};
+
+/* cut a piece out of the photo; a = tilt in degrees. The result can stand in for the video */
+function piece(src,x,y,w,h,k,a=0){const c=document.createElement('canvas');c.width=c.videoWidth=Math.round(w*k);c.height=c.videoHeight=Math.round(h*k);const X=c.getContext('2d',{willReadFrequently:true});X.imageSmoothingQuality='high';X.fillStyle='#fff';X.fillRect(0,0,c.width,c.height);X.translate(c.width/2,c.height/2);X.rotate(a*Math.PI/180);X.scale(k,k);X.drawImage(src,-x-w/2,-y-h/2);return c}
+async function readShot(s){
+ const u=URL.createObjectURL(s.file),img=new Image();
+ try{img.src=u;await img.decode();
+  const w0=img.naturalWidth,h0=img.naturalHeight,k=Math.min(1,2400/Math.max(w0,h0)),W=Math.round(w0*k),H=Math.round(h0*k),P=document.createElement('canvas');P.width=W;P.height=H;const X=P.getContext('2d',{willReadFrequently:true});X.imageSmoothingQuality='high';X.drawImage(img,0,0,W,H);
+  {const t=240/Math.min(W,H),c=document.createElement('canvas');c.width=c.height=240;c.getContext('2d').drawImage(P,(240-W*t)/2,(240-H*t)/2,W*t,H*t);s.url=URL.createObjectURL(await new Promise(q=>c.toBlob(q,'image/jpeg',.8)))}
+  if(!detector)detector=await getDetector();
+  /* barcode: two different pictures of it must agree; with several in view take the one nearest the middle */
+  const seen=new Map();
+  for(const[f,l,a]of [[1,0,0],[.6,0,0],[.4,0,0],[.75,1,0],[.6,0,8],[.6,0,-8]]){
+   const c=piece(P,0,0,W,H,f,a);if(l){const x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='lighter';x.drawImage(c,0,0)}
+   for(const q of await detector.detect(c)){const t=String(q.rawValue||'').trim(),b=q.boundingBox;if(!t)continue;const o=seen.get(t)||{n:0,t};o.n++;if(!a||!o.box){const rad=-a*Math.PI/180,mx=(b.x+b.width/2)/f-W/2,my=(b.y+b.height/2)/f-H/2,cx=mx*Math.cos(rad)-my*Math.sin(rad)+W/2,cy=mx*Math.sin(rad)+my*Math.cos(rad)+H/2;o.box={x:cx-b.width/f/2,y:cy-b.height/f/2,width:b.width/f,height:b.height/f}}seen.set(t,o)}
+   if([...seen.values()].some(o=>o.n>1))break}
+  const far=o=>Math.hypot(o.box.x+o.box.width/2-W/2,o.box.y+o.box.height/2-H/2)-o.box.width*.5,hit=[...seen.values()].filter(o=>o.n>1).sort((a,b)=>far(a)-far(b))[0];
+  if(hit){const code=hit.t,m=S.memory[code];if(m&&m.ok&&m.price>0)return{code,v:m.price,sure:true};
+   /* only the label round the barcode, at the size the live reader is used to */
+   const b=hit.box,x0=Math.max(0,b.x-b.width*1.7),y0=Math.max(0,b.y-b.width*1.5),x1=Math.min(W,b.x+b.width*2.7),y1=Math.min(H,b.y+b.height+b.width*1.5),z=Math.min(1.6,620/b.width);
+   const box={x:(b.x-x0)*z,y:(b.y-y0)*z,width:b.width*z,height:b.height*z};votes=[];let p=null;const SW=scaleValue(code);
+   for(let i=0;i<(SW?4:2)&&!(p&&p.sure);i++){cam=piece(P,x0,y0,x1-x0,y1-y0,z*(i%2?.93:1));const f=i%2?.93:1,q=await readPrice(true,{x:box.x*f,y:box.y*f,width:box.width*f,height:box.height*f},SW).catch(()=>null);if(q&&(!p||q.sure||SW))p=q}
+   return{code,v:p?p.v:0,sure:!!(p&&p.sure)}}
+  return{code:'',v:await cardPrice(P,W,H),sure:false};
+ }finally{URL.revokeObjectURL(u)}
+}
+/* a card without a barcode: read overlapping pieces of the photo; the price is the value most of them agree on */
+async function cardPrice(P,W,H){
+ const got=new Map(),M=Math.min(W,H);
+ for(const a of [0,6,-6]){
+  for(const f of [1,.75,.55,.4]){const w=Math.min(W,M*f*1.25),h=M*f;cam=piece(P,(W-w)/2,(H-h)/2,w,h,Math.min(1.5,1100/w),a);
+   const q=await readPrice(true).catch(()=>null);if(q&&q.v>0){const v=q.v.toFixed(2);got.set(v,(got.get(v)||0)+(q.sure?2:.6)+(q.dec?1:0))}}
+  const t=[...got].sort((x,y)=>y[1]-x[1]);if(t[0]&&t[0][1]>=5&&t[0][1]>=1.8*(t[1]?t[1][1]:0))break}
+ const t=[...got].sort((x,y)=>y[1]-x[1]);
+ return t[0]&&t[0][1]>=3&&t[0][1]>=1.4*(t[1]?t[1][1]:0)?+t[0][0]:0;
 }
 
 /* ===== receipt: photo -> lines -> check the sum -> compare with the cart ===== */
