@@ -61,7 +61,7 @@ ul{list-style:none;margin:0;padding:0}
 .it{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:12px 0;border-bottom:1px solid var(--line);align-items:center}
 .it.new{animation:hl 1.6s}
 @keyframes hl{from{background:#1fbf6544}to{background:transparent}}
-.it .nm{font-weight:500;overflow-wrap:anywhere}
+.it .nm{font-weight:500;overflow-wrap:anywhere;display:block;text-align:start;background:none;border:0;padding:4px 0;min-height:32px}
 .it .sub{font-size:13px;color:var(--mut)}
 .it .sum{font-weight:700;font-size:18px}
 .it .ctl{grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
@@ -207,7 +207,7 @@ function render(){
  const t=total();$('total').innerHTML=fmt(t)+'<small>ريال</small>';$('cnt').textContent=count();
  const b=S.budget,bar=$('bar');bar.hidden=!(b>0);
  if(b>0){bar.firstElementChild.style.width=Math.min(100,t/b*100)+'%';bar.classList.toggle('over',t>b);$('bud').textContent=t<=b?'متبقي '+fmt(b-t):'تجاوزت بـ '+fmt(t-b)}else $('bud').textContent='';
- $('list').innerHTML=S.cart.length?S.cart.map(i=>'<li class="it'+(i.id===lastNew?' new':'')+'" data-id="'+esc(i.id)+'"><div><div class="nm">'+esc(i.name||'منتج')+'</div><div class="sub"><span class="n">'+fmt(i.price)+'</span> ريال للقطعة</div></div><div class="sum n">'+fmt(i.price*i.qty)+'</div><div class="ctl"><button data-a="m" aria-label="أنقص">−</button><span class="q n">'+i.qty+'</span><button data-a="p" aria-label="زد">+</button><button data-a="e">تعديل</button><button data-a="d" class="del">حذف</button></div></li>').join(''):'<li class="empty">السلة فاضية. اضغط «ابدأ المسح» ووجّه الكاميرا على بطاقة السعر.</li>';
+ $('list').innerHTML=S.cart.length?S.cart.map(i=>'<li class="it'+(i.id===lastNew?' new':'')+'" data-id="'+esc(i.id)+'"><div><button data-a="n" class="nm" aria-label="عدّل اسم '+esc(i.name||'المنتج')+'">'+esc(i.name||'منتج')+'</button><div class="sub"><span class="n">'+fmt(i.price)+'</span> ريال للقطعة</div></div><div class="sum n">'+fmt(i.price*i.qty)+'</div><div class="ctl"><button data-a="m" aria-label="أنقص">−</button><span class="q n">'+i.qty+'</span><button data-a="p" aria-label="زد">+</button><button data-a="e">تعديل</button><button data-a="d" class="del">حذف</button></div></li>').join(''):'<li class="empty">السلة فاضية. اضغط «ابدأ المسح» ووجّه الكاميرا على بطاقة السعر.</li>';
  lastNew=null;
  const tr=[...S.trips].sort((a,b)=>b.at-a.at),mk=today().slice(0,7),mon=tr.filter(x=>x.date.startsWith(mk)),sum=mon.reduce((a,x)=>a+x.total,0);
  $('month').innerHTML='<div><span class="small">مجموع هذا الشهر</span><b class="n">'+fmt(sum)+'</b><span class="small">ريال في '+mon.length+' مشوار</span></div><div><span class="small">متوسط المشوار</span><b class="n">'+fmt(mon.length?sum/mon.length:0)+'</b><span class="small">ريال</span></div>';
@@ -241,6 +241,7 @@ $('list').onclick=async e=>{const b=e.target.closest('button');if(!b)return;cons
  if(a==='p'){snap();it.qty++;commit()}
  else if(a==='m'){snap();if(it.qty>1)it.qty--;else S.cart=S.cart.filter(i=>i!==it);commit()}
  else if(a==='d'){snap();S.cart=S.cart.filter(i=>i!==it);commit();toast('حُذف '+(it.name||'المنتج'),true)}
+ else if(a==='n'){$('dI').inputMode='text';const v=await ask('اسم المنتج','',it.name||'');$('dI').inputMode='decimal';if(v===null||!v.trim())return;snap();it.name=v.trim();it.named=1;if(it.code&&S.memory[it.code])S.memory[it.code].name=it.name;commit()}
  else if(a==='e'){const v=await ask('سعر '+(it.name||'المنتج'),'اكتب السعر الصحيح بالريال',String(it.price));if(v===null)return;const p=num(v);if(p>0){snap();it.price=p;if(it.code)S.memory[it.code]={name:it.name,price:p,ok:true};commit()}}};
 $('undoBtn').onclick=undo;
 $('budBtn').onclick=async()=>{const v=await ask('الميزانية','كم تريد أن تصرف؟ (فارغ = بدون ميزانية)',S.budget?String(S.budget):'');if(v===null)return;snap();S.budget=num(v)>0?num(v):0;commit()};
@@ -295,7 +296,7 @@ $('go').onclick=async()=>{
   const tr=stream.getVideoTracks()[0];try{const c=tr.getCapabilities?.();if(c&&c.torch)$('torch').hidden=false;if(c&&c.focusMode&&c.focusMode.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
   $('start').hidden=true;running=true;status('يجهّز القارئ…');
   try{ac=ac||new AudioContext();ac.resume()}catch(e){}
-  detector=await getDetector();getOcr().catch(()=>{});
+  detector=await getDetector();getOcr().catch(()=>{});getAra().catch(()=>{});
   setMode(mode);loop();
  }catch(e){$('startMsg').textContent='ما قدرت أفتح الكاميرا. اسمح للمتصفح باستخدام الكاميرا ثم حاول مرة ثانية. (يمكنك استخدام الإدخال اليدوي)'}
 };
@@ -312,7 +313,7 @@ function grab(whole,H,mask,inv,ink){
  let k=H/Math.min(sw,sh);
  /* small print: work on the area around the barcode, enlarged so that the barcode is always about the same size */
  if(ink&&mask&&mask.width>40){const B=mask.width,cy=mask.y+mask.height/2,x0=Math.max(0,mask.x-1.6*B),y0=Math.max(0,cy-1.3*B);sw=Math.min(vw,mask.x+2.6*B)-x0;sh=Math.min(vh,cy+1.3*B)-y0;sx=x0;sy=y0;k=Math.min(500/B,1800/sw)}
- cv.width=Math.round(sw*k);cv.height=Math.round(sh*k);
+ cv.width=Math.round(sw*k);cv.height=Math.round(sh*k);cv.view={sx,sy,k};
  cx.drawImage(cam,sx,sy,sw,sh,0,0,cv.width,cv.height);
  if(mask){cx.fillStyle='#fff';cx.fillRect((mask.x-sx)*k-6,(mask.y-sy)*k-6,mask.width*k+12,mask.height*k+12)}
  const d=cx.getImageData(0,0,cv.width,cv.height),a=d.data,hs=new Array(256).fill(0);
@@ -564,7 +565,7 @@ async function readPrice(whole,mask,W=0){
    const take=p=>{if(W){found.push(p);const q=settle(found,W);if(q)return q;if(p.dec)keep({...p,sure:false});return null}if(p.sure&&!ink)return p;if(p.sure&&p.dec&&p.firm&&mask){if(near.some(q=>q.ink!==ink&&cents(q.v)===cents(p.v)))return p;near.push({v:p.v,ink})} /* close-up of the label: two different pictures of it must give the same price */
     keep(ink?{...p,sure:false}:p);return null} /* specks can pass for a decimal point in the enlarged picture: ask, unless confirmed */;
    if(ar[0]){const q=take(ar[0]);if(q)return q}
-   for(const r of priceRows(m,!!ink)){const p=await readRow(w,m,r),q=p&&take(p);if(q)return q}}}
+   for(const r of priceRows(m,!!ink)){const p=await readRow(w,m,r);if(p){const a=r.row[0],z=r.row[r.row.length-1],v=c.view;p.at={x0:a.x0/v.k+v.sx,x1:z.x1/v.k+v.sx,y0:a.y0/v.k+v.sy,y1:a.y1/v.k+v.sy}}const q=p&&take(p);if(q)return q}}}
  finally{await w.setParameters({tessedit_pageseg_mode:'11'})}
  if(best||W)return best;
  /* last resort: whole picture at once. The riyal sign can turn into a digit here, so never trust it without asking */
@@ -572,6 +573,12 @@ async function readPrice(whole,mask,W=0){
  return best;
 }
 
+/* the name read from the card arrives after the item was added; without one, ask the product database */
+function nameLater(p,code,id){Promise.resolve(p).then(n=>{if(!n){if(code)nameFor(code);return}
+ let hit=false;for(const i of S.cart)if((code?i.code===code:i.id===id)&&!i.named&&(!i.name||/^منتج( \d+)?$/.test(i.name))){i.name=n;i.named=1;hit=true}
+ if(code&&S.memory[code]&&(!S.memory[code].name||/^منتج \d+$/.test(S.memory[code].name)))S.memory[code].name=n;if(hit)commit()})}
+/* the picture the camera shows now, kept for reading the name */
+function still(){const c=document.createElement('canvas');c.width=vid.videoWidth;c.height=vid.videoHeight;c.getContext('2d').drawImage(vid,0,0);return c}
 async function nameFor(code){
  try{const r=await fetch('https://world.openfoodfacts.org/api/v2/product/'+encodeURIComponent(code)+'.json?fields=product_name_ar,product_name,quantity');if(!r.ok)return;const j=await r.json();const p=j.product||{};const n=(p.product_name_ar||p.product_name||'').trim();
   if(n){const nm=(n+(p.quantity?' '+p.quantity:'')).slice(0,60);for(const i of S.cart)if(i.code===code&&!i.named){i.name=nm;i.named=1}S.memory[code]={...(S.memory[code]||{}),name:nm};commit()}}catch(e){}
@@ -582,11 +589,11 @@ async function onCode(code,box){
  const m=S.memory[code];
  if(m&&m.ok&&m.price>0){addItem(m.name||'منتج '+code.slice(-4),m.price,1,code);beep();flash((m.name||'منتج')+' '+fmt(m.price));status('أُضيف <b>'+esc(m.name||'منتج')+'</b> — <b class="n">'+fmt(m.price)+'</b>. انتقل للتالي');return}
  frame.classList.add('busy');status('التقطت الباركود… يقرأ السعر');
- votes=[];let p=null;for(let k=0,K=scaleValue(code)?4:2;k<K&&!(p&&p.sure)&&running;k++){const q=await readPrice(true,box,scaleValue(code)).catch(()=>null);if(q&&(!p||q.sure||scaleValue(code)))p=q}
+ votes=[];const pic=still();let p=null;for(let k=0,K=scaleValue(code)?4:2;k<K&&!(p&&p.sure)&&running;k++){const q=await readPrice(true,box,scaleValue(code)).catch(()=>null);if(q&&(!p||q.sure||scaleValue(code)))p=q}
  frame.classList.remove('busy');
- if(p&&p.sure){addItem(m&&m.name||'منتج '+code.slice(-4),p.v,1,code);beep();flash(fmt(p.v)+' ريال');status('أُضيف بسعر <b class="n">'+fmt(p.v)+'</b> — لو السعر خطأ اضغط «تعديل» في السلة');nameFor(code);toast('أُضيف '+fmt(p.v)+' ريال',true)}
+ if(p&&p.sure){addItem(m&&m.name||'منتج '+code.slice(-4),p.v,1,code);beep();flash(fmt(p.v)+' ريال');status('أُضيف بسعر <b class="n">'+fmt(p.v)+'</b> — لو السعر خطأ اضغط «تعديل» في السلة');nameLater(readName(pic,pic.width,pic.height,{bar:box}),code);toast('أُضيف '+fmt(p.v)+' ريال',true)}
  else if(box&&box.width<vid.videoWidth*.34&&far<2){far++;lastCode='';status('قرّب الكاميرا من الملصق حتى يملأ المربع، ما زال السعر صغيرًا')}
- else{far=0;pending=code;$('askT').textContent=p&&scaleValue(code)?'ملصق ميزان: تأكد أن هذا سعر العبوة وليس سعر الكيلو، ثم اضغط «أضف»':p?'تأكد من السعر واضغط «أضف» (يتذكره للمرة القادمة)':'ما قدرت أقرأ السعر — اكتبه مرة واحدة وسأتذكره';$('aName').value='';$('aPrice').value=p?p.v:'';$('ask').hidden=false;$('ask').scrollIntoView({block:'nearest'});status(p?'هل السعر <b class="n">'+fmt(p.v)+'</b>؟ أكّده تحت':'ما ظهر السعر بوضوح. اكتبه تحت مرة واحدة');nameFor(code).then(()=>{const mm=S.memory[code];if(mm&&mm.name&&!$('aName').value)$('aName').value=mm.name})}
+ else{far=0;pending=code;$('askT').textContent=p&&scaleValue(code)?'ملصق ميزان: تأكد أن هذا سعر العبوة وليس سعر الكيلو، ثم اضغط «أضف»':p?'تأكد من السعر واضغط «أضف» (يتذكره للمرة القادمة)':'ما قدرت أقرأ السعر — اكتبه مرة واحدة وسأتذكره';$('aName').value='';$('aPrice').value=p?p.v:'';$('ask').hidden=false;$('ask').scrollIntoView({block:'nearest'});status(p?'هل السعر <b class="n">'+fmt(p.v)+'</b>؟ أكّده تحت':'ما ظهر السعر بوضوح. اكتبه تحت مرة واحدة');readName(pic,pic.width,pic.height,{bar:box}).then(async n=>{if(!n){await nameFor(code);n=(S.memory[code]||{}).name}if(n&&pending===code&&!$('aName').value)$('aName').value=n})}
 }
 const NOBAR='-';
 $('ask').onsubmit=e=>{e.preventDefault();const p=num($('aPrice').value);if(!(p>0)){$('aPrice').focus();return}if(pending===NOBAR){addItem($('aName').value,p,1);$('ask').hidden=true;pending=null;lastBar=Date.now()-1700;beep();toast('أُضيف '+fmt(p)+' ريال',true);status('أُضيف. وجّه الكاميرا على البطاقة التالية');return}addItem($('aName').value||'منتج '+pending.slice(-4),p,1,pending,true);$('ask').hidden=true;pending=null;beep();toast('أُضيف وحُفظ سعره',true)};
@@ -619,7 +626,7 @@ async function noBarcode(){
  if(p===offered)return;
  if(noPrev!==p){noPrev=p;status('ما ظهر باركود. يتأكد من السعر <b class="n">'+fmt(p)+'</b>…');return}
  if((await findCode())||mode!=='bar'||!running)return;
- offered=p;noPrev=null;pending=NOBAR;$('askT').textContent='بطاقة بلا باركود: تأكد من السعر واضغط «أضف»';$('aName').value='';$('aPrice').value=p;$('ask').hidden=false;$('ask').scrollIntoView({block:'nearest'});beep();status('هل السعر <b class="n">'+fmt(p)+'</b>؟ أكّده تحت');
+ offered=p;noPrev=null;pending=NOBAR;if(q.at){const c=still();readName(c,c.width,c.height,{at:q.at}).then(n=>{if(n&&pending===NOBAR&&offered===p&&!$('aName').value)$('aName').value=n})}$('askT').textContent='بطاقة بلا باركود: تأكد من السعر واضغط «أضف»';$('aName').value='';$('aPrice').value=p;$('ask').hidden=false;$('ask').scrollIntoView({block:'nearest'});beep();status('هل السعر <b class="n">'+fmt(p)+'</b>؟ أكّده تحت');
 }
 async function loop(){
  if(!running)return;
@@ -637,7 +644,7 @@ async function loop(){
     if(f&&scaleValue(f.code)){lockPrice=p;prevRead=null;if(f.code!==lastCode||Date.now()-lastSeen>2500){lastCode=f.code;await onCode(f.code,f.box)}lastSeen=Date.now()} /* scale label: the price in view may be per kg, let its barcode decide */
     else if(p===null){lockPrice=null;prevRead=null;status('وجّه الكاميرا على رقم السعر داخل المربع')}
     else if(p!==lockPrice){
-     if(prevRead===p){addItem('',p,1);beep();flash(fmt(p)+' ريال');lockPrice=p;prevRead=null;status('أُضيف <b class="n">'+fmt(p)+'</b> — أبعد الكاميرا ثم وجّهها على السعر التالي');toast('أُضيف '+fmt(p)+' ريال',true)}
+     if(prevRead===p){const c=q.at&&still();addItem('',p,1);if(c)nameLater(readName(c,c.width,c.height,{at:q.at}),'',S.cart[0].id);beep();flash(fmt(p)+' ريال');lockPrice=p;prevRead=null;status('أُضيف <b class="n">'+fmt(p)+'</b> — أبعد الكاميرا ثم وجّهها على السعر التالي');toast('أُضيف '+fmt(p)+' ريال',true)}
      else{prevRead=p;status('يتأكد من السعر <b class="n">'+fmt(p)+'</b>…')}
     }
    }
@@ -645,6 +652,70 @@ async function loop(){
   busy=false;
  }
  setTimeout(loop,mode==='bar'?180:400);
+}
+
+/* ===== product name printed on the card (Arabic) ===== */
+let araP=null,nameQ=Promise.resolve();
+function getAra(){if(!araP)araP=(async()=>{const w=await Tesseract.createWorker('ara');await w.setParameters({tessedit_pageseg_mode:'7'});return w})().catch(e=>{araP=null;throw e});return araP}
+/* words that are on the card but are not the product */
+const CARDWORD=/^(عرض|خاص|خا?ص+|سعر|السعر|ال?كيس|ال?علب[ةه]|ال?حب[ةه]|ال?كرتون|ال?باكت|ال?ربط[ةه]|ال?شد|ال?كيلو|ال?صحن|ريال|شامل|الضريب[ةه]|ضريب[ةه]|القيم[ةه]|المضاف[ةه]|السعر|قبل|بعد|الخصم|خصم|توفير|وفر|جديد|فقط)$/;
+function cleanName(ws){
+ const all=ws.filter(w=>/[\u0621-\u064a\d]/.test(w.text)).length;let t=ws.map(w=>({t:norm2(w.text).replace(/[\u200e\u200f\u064b-\u0652ـ]/g,'').replace(/^[^\u0621-\u064a\d]+|[^\u0621-\u064a\d]+$/g,''),c:w.confidence})).filter(w=>/^[\u0621-\u064a]{2,}$/.test(w.t)&&w.c>=50||/^\d{1,4}$/.test(w.t)&&w.c>=80);
+ /* a lone "1" before a word that is not a unit is an alef cut off from it; a number after رقم is often misread, so it is left out */
+ for(let i=t.length-2;i>=0;i--)if(t[i].t==='1'&&/^[\u0621-\u064a]/.test(t[i+1].t)&&!/^(ك.لو|كجم|كغ|لتر|جم|مل|حب|علب|كرتون|باكت|شد|رقم)/.test(t[i+1].t))t.splice(i,2,{t:'ا'+t[i+1].t,c:t[i+1].c});
+ t=t.filter((w,i)=>!(/^\d+$/.test(w.t)&&(i===t.length-1||t[i-1]&&t[i-1].t==='رقم'))).filter(w=>w.t!=='رقم');
+ while(t.length&&/^\d+$/.test(t[0].t))t.shift();
+ const kept=t.length;while(t.length&&/^(رقم|جم|غ|غم|جرام|غرام|مل|لتر|و|من|في)$/.test(t[t.length-1].t))t.pop(); /* "number" or "grams" whose number was not read */
+ if(!t.length||/^[اأإ]سوا?ق/.test(t[0].t)||t.every(w=>CARDWORD.test(w.t)||/^\d+$/.test(w.t)))return null;
+ const L=t.reduce((a,w)=>a+(/\d/.test(w.t)?0:w.t.length),0);return L<4?null:{t:t.map(w=>w.t).join(' '),L,lost:all-kept,low:Math.min(...t.map(w=>w.c)),c:t.reduce((a,w)=>a+w.c*w.t.length,0)/t.reduce((a,w)=>a+w.t.length,0)};
+}
+/* the card round the price: the area with the same paper colour */
+function cardBox(P,W,H,at){
+ const h=at.y1-at.y0,w=at.x1-at.x0,lim=[Math.max(0,at.x0-h*5),Math.max(0,at.y0-h*6),Math.min(W,at.x1+h*5),Math.min(H,at.y1+h*3.6)],f=14/h,c=document.createElement('canvas');
+ c.width=Math.max(8,Math.round((lim[2]-lim[0])*f));c.height=Math.max(8,Math.round((lim[3]-lim[1])*f));const X=c.getContext('2d',{willReadFrequently:true});X.imageSmoothingQuality='high';X.drawImage(P,lim[0],lim[1],lim[2]-lim[0],lim[3]-lim[1],0,0,c.width,c.height);
+ const w2=c.width,h2=c.height,d=X.getImageData(0,0,w2,h2).data,px=(x,y)=>{const j=(y*w2+x)*4;return[d[j],d[j+1],d[j+2]]},rx0=Math.max(0,Math.round((at.x0-lim[0])*f)-6),rx1=Math.min(w2-1,Math.round((at.x1-lim[0])*f)+6),ry0=Math.max(0,Math.round((at.y0-lim[1])*f)-3),ry1=Math.min(h2-1,Math.round((at.y1-lim[1])*f)+3);
+ const ring=[];for(let x=rx0;x<=rx1;x++)ring.push([x,ry0],[x,ry1]);for(let y=ry0;y<=ry1;y++)ring.push([rx0,y],[rx1,y]);
+ const lum=p=>p[0]+p[1]+p[2],s=ring.map(q=>px(...q)).sort((a,b)=>lum(b)-lum(a)),ref=s[s.length*.35|0],like=p=>{const a=lum(p)||1,b=lum(ref)||1;return a>b*.62&&a<b*1.5&&Math.abs(p[0]/a-ref[0]/b)<.06&&Math.abs(p[2]/a-ref[2]/b)<.07};
+ const seen=new Uint8Array(w2*h2),st=ring.filter(q=>like(px(...q)));st.forEach(q=>seen[q[1]*w2+q[0]]=1);let x0=w2,x1=0,y0=h2,y1=0;
+ while(st.length){const[x,y]=st.pop();x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1],[2,0],[-2,0],[0,2],[0,-2]]){const u=x+a,v=y+b;if(u<0||v<0||u>=w2||v>=h2||seen[v*w2+u]||!like(px(u,v)))continue;seen[v*w2+u]=1;st.push([u,v])}}
+ return x1>x0?[lim[0]+x0/f,lim[1]+y0/f,lim[0]+(x1+1)/f,lim[1]+(y1+1)/f]:lim;
+}
+async function nameIn(P,[x0,y0,x1,y1],at,tilt){
+ const w0=x1-x0,h0=y1-y0;if(w0<60||h0<20)return'';
+ const k=Math.min(2.2,1200/w0);let c=flat(piece(P,x0,y0,w0,h0,k,tilt),1200/14,.42,.35);c=straighten(c);
+ const m=shapes(c,120),W=c.width,H=c.height,ph=at?(at.y1-at.y0)*k:0,pr=at&&{x0:(at.x0-x0)*k,x1:(at.x1-x0)*k+ph*1.6,y0:(at.y0-y0)*k,y1:(at.y1-y0)*k};
+ const ok=m.out.filter(s=>s.n>=8&&!(s.x0<2||s.y0<2||s.x1>W-2||s.y1>H-2)&&!(Math.max(s.w,s.h)>H*.06&&s.n<s.w*s.h*.09)&&s.w<W*.5&&s.h<H*.42&&!(s.w>s.h*14&&s.h<H*.03)&&!(s.h>s.w*9&&s.h>H*.15)&&!(pr&&(s.h>ph*.75||(s.x0+s.x1)/2>pr.x0-ph*.1&&(s.x0+s.x1)/2<pr.x1&&(s.y0+s.y1)/2>pr.y0&&(s.y0+s.y1)/2<pr.y1+ph*.05)));
+ /* letters into lines, lines into pieces where a wide space parts them */
+ const hs=ok.map(s=>s.h).filter(h=>h>H*.025).sort((a,b)=>a-b);if(!hs.length)return'';const big=ok.filter(s=>s.h>=Math.max(10,hs[hs.length>>1]*.5)).sort((a,b)=>a.y0+a.y1-b.y0-b.y1),rows=[];
+ for(const s of big){const q=rows.map(r=>({r,o:Math.min(r.y1,s.y1)-Math.max(r.y0,s.y0)})).filter(q=>q.o>Math.min(s.h,q.r.y1-q.r.y0)*.55&&Math.max(q.r.y1,s.y1)-Math.min(q.r.y0,s.y0)<Math.max(q.r.y1-q.r.y0,s.h)*1.7).sort((a,b)=>b.o-a.o)[0];if(q){q.r.s.push(s);q.r.y0=Math.min(q.r.y0,s.y0);q.r.y1=Math.max(q.r.y1,s.y1)}else rows.push({s:[s],y0:s.y0,y1:s.y1})}
+ {/* dots go with the letter they are nearest to */
+  const own=new Map();for(const r of rows)for(const s of r.s)own.set(s,r);
+  for(const s of ok)if(!own.has(s)){let b=null,bd=1e9;for(const[g,r]of own){if(!big.includes(g))continue;const dx=Math.max(0,g.x0-s.x1,s.x0-g.x1),dy=Math.max(0,g.y0-s.y1,s.y0-g.y1),d=dx*1.6+dy;if(d<bd){bd=d;b=r}}if(b&&bd<(b.y1-b.y0)*.6){own.set(s,b);b.s.push(s)}}}
+ const seg=[];for(const r of rows){const h=r.y1-r.y0;r.s.sort((a,b)=>a.x0-b.x0);let cur=null;for(const s of r.s){if(cur&&s.x0-cur.x1<h*1.1){cur.s.push(s);cur.x1=Math.max(cur.x1,s.x1)}else seg.push(cur={s:[s],x0:s.x0,x1:s.x1,y0:r.y0,y1:r.y1,h})}}
+ const w=await getAra(),got=[];
+ for(const g of seg.filter(g=>g.x1-g.x0>g.h*1.6&&g.s.length>2).sort((a,b)=>(b.x1-b.x0)*b.h-(a.x1-a.x0)*a.h).slice(0,9)){
+  const ya=Math.max(0,Math.min(...g.s.map(s=>s.y0))-2),yb=Math.min(H,Math.max(...g.s.map(s=>s.y1))+2),gw=g.x1-g.x0+4,gh=yb-ya,o=document.createElement('canvas');o.width=gw;o.height=gh;const X=o.getContext('2d'),D=X.createImageData(gw,gh),S=c.getContext('2d').getImageData(Math.max(0,g.x0-2),ya,gw,gh).data,ids=new Set(g.s.map(s=>s.id));
+  for(let y=0;y<gh;y++)for(let x=0;x<gw;x++){const j=(y*gw+x)*4;let on=false;for(const[a,b]of[[0,0],[1,0],[-1,0],[0,1],[0,-1]]){const u=x+a+Math.max(0,g.x0-2),v=y+b+ya;if(u>=0&&v>=0&&u<W&&v<H&&ids.has(m.L[v*W+u])){on=true;break}}D.data[j]=D.data[j+1]=D.data[j+2]=on?S[j]:255;D.data[j+3]=255}
+  X.putImageData(D,0,0);let best=null;
+  const val=q=>q.c*Math.min(q.L,30)**.5*(1-Math.min(.5,q.lost*.09));
+  for(const[z,sq]of [[44,1],[44,.82],[62,1],[62,.86],[32,1]]){const f=z/gh,t=document.createElement('canvas');t.width=Math.round(gw*f*sq)+40;t.height=z+28;const T=t.getContext('2d');T.fillStyle='#fff';T.fillRect(0,0,t.width,t.height);T.imageSmoothingQuality='high';T.drawImage(o,20,14,gw*f*sq,z);const ws=words((await w.recognize(t,{},{blocks:true,text:true})).data),q=cleanName(ws);if(!q&&z===44&&sq===1&&!ws.some(x=>x.confidence>45&&/[\u0621-\u064a]{3}/.test(x.text)))break; /* a logo, a barcode, digits */
+   if(q&&(!best||val(q)>val(best)))best=q;if(best&&best.low>86&&!best.lost)break}
+  /* two bent lines that run into each other */
+  if(!best&&g.h>hs[hs.length>>1]*1.5&&g.x1-g.x0>g.h*1.5){const f=120/gh,t=document.createElement('canvas');t.width=Math.round(gw*f)+40;t.height=150;const T=t.getContext('2d');T.fillStyle='#fff';T.fillRect(0,0,t.width,150);T.imageSmoothingQuality='high';T.drawImage(o,20,15,gw*f,120);await w.setParameters({tessedit_pageseg_mode:'6'});best=cleanName(words((await w.recognize(t,{},{blocks:true,text:true})).data));await w.setParameters({tessedit_pageseg_mode:'7'})}
+  if(best&&best.c>=62)got.push({...best,...{y0:g.y0,y1:g.y1,h:g.h}});
+ }
+ /* the name is under a big offer price; on a shelf label it is the longest line */
+ let list=got;if(pr){const u=got.filter(g=>(g.y0+g.y1)/2>pr.y1);if(u.length)list=u}
+ const top=[...list].sort((a,b)=>b.L*b.c-a.L*a.c)[0];if(!top)return'';
+ const near=list.filter(g=>g!==top&&g.h<top.h*1.7&&g.h>top.h*.55&&Math.max(g.y0-top.y1,top.y0-g.y1)<top.h*1.2&&Math.max(g.y0-top.y1,top.y0-g.y1)>-top.h*.6).sort((a,b)=>b.L*b.c-a.L*a.c)[0];
+ return(near?[top,near].sort((a,b)=>a.y0-b.y0):[top]).map(g=>g.t).join(' ').slice(0,60);
+}
+/* P: picture; at: where the price is; bar: where the barcode is. One name at a time */
+function readName(P,W,H,{at,bar,tilt=0}){
+ const run=async()=>{
+  if(bar){const B=bar.width,x0=Math.max(0,bar.x-B*.4),x1=Math.min(W,bar.x+B*1.4),n=await nameIn(P,[x0,Math.max(0,bar.y-B*1.05),x1,Math.max(1,bar.y-2)],null,tilt);return n||nameIn(P,[x0,bar.y+bar.height,x1,Math.min(H,bar.y+bar.height+B*.6)],null,tilt)}
+  return at?nameIn(P,cardBox(P,W,H,at),at,tilt):''};
+ return nameQ=nameQ.catch(()=>'').then(run).catch(()=>'');
 }
 
 /* ===== photo of a price card: no need to aim. Find the card anywhere in the picture ===== */
@@ -661,8 +732,8 @@ async function runShots(){
   let q=null;try{q=await readShot(s)}catch(e){}finally{cam=vid}
   s.file=null;if(!shots.includes(s))continue; /* removed while it was being read */
   const m=q&&q.code&&S.memory[q.code],known=m&&m.ok&&m.price>0;
-  if(q&&q.code&&(known||q.sure)){const p=known?m.price:q.v,n=m&&m.name||'منتج '+q.code.slice(-4);addItem(n,p,1,q.code);beep();toast('أُضيف '+fmt(p)+' ريال',true);if(!known)nameFor(q.code);dropShot(s)}
-  else{Object.assign(s,{state:'ask',code:q&&q.code||'',price:q&&q.v||0,name:m&&m.name||''})}
+  if(q&&q.code&&(known||q.sure)){const p=known?m.price:q.v,n=m&&m.name||'منتج '+q.code.slice(-4);addItem(n,p,1,q.code);beep();toast('أُضيف '+fmt(p)+' ريال',true);if(!known)nameLater(q.name,q.code);dropShot(s)}
+  else{Object.assign(s,{state:'ask',code:q&&q.code||'',price:q&&q.v||0,name:m&&m.name||''});s.later=q&&q.name;if(q&&q.name)q.name.then(n=>{if(!n)return;s.name=s.name||n;const f=[...$('shList').children].find(l=>l.dataset.id===s.id)?.querySelector('form');if(f&&!f.n.value)f.n.value=n})}
   renderShots()}}
  finally{shotBusy=false;cam=vid;renderShots()}
 }
@@ -677,7 +748,7 @@ function renderShots(){
  const a=shots.filter(s=>s.state==='ask').length,w=shots.length-a,ready=[...L.querySelectorAll('form')].filter(f=>num(f.p.value)>0).length;
  $('shots').hidden=!shots.length;$('shT').textContent=(w?'يقرأ… بقي '+w:'')+(w&&a?' — ':'')+(a?'للتأكيد: '+a:'');$('shAll').hidden=ready<2||w>0;$('shAll').textContent='أضف الكل ('+ready+')';
 }
-function takeShot(li){const s=shots.find(s=>s.id===li.dataset.id),f=li.querySelector('form'),p=f?num(f.p.value):0;if(!s||!(p>0))return 0;addItem(f.n.value||(s.code?'منتج '+s.code.slice(-4):''),p,1,s.code,true);if(s.code&&!f.n.value)nameFor(s.code);dropShot(s);return p}
+function takeShot(li){const s=shots.find(s=>s.id===li.dataset.id),f=li.querySelector('form'),p=f?num(f.p.value):0;if(!s||!(p>0))return 0;addItem(f.n.value||(s.code?'منتج '+s.code.slice(-4):''),p,1,s.code,true);if(!f.n.value.trim())nameLater(s.later,s.code,S.cart[0].id);dropShot(s);return p}
 $('shList').addEventListener('submit',e=>{e.preventDefault();const li=e.target.closest('li'),p=takeShot(li);if(!p){e.target.p.focus();return toast('اكتب السعر')}beep();toast('أُضيف '+fmt(p)+' ريال',true);renderShots()});
 $('shList').addEventListener('click',e=>{if(e.target.dataset.a!=='x')return;const s=shots.find(s=>s.id===e.target.closest('li').dataset.id);if(s)dropShot(s);renderShots()});
 $('shList').addEventListener('input',()=>renderShots());
@@ -695,7 +766,7 @@ async function readShot(s){
   const seen=new Map();
   for(const[f,l,a]of [[1,0,0],[.6,0,0],[.4,0,0],[.75,1,0],[.6,0,8],[.6,0,-8]]){
    const c=piece(P,0,0,W,H,f,a);if(l){const x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='lighter';x.drawImage(c,0,0)}
-   for(const q of await detector.detect(c)){const t=String(q.rawValue||'').trim(),b=q.boundingBox;if(!t)continue;const o=seen.get(t)||{n:0,t};o.n++;if(!a||!o.box){const rad=-a*Math.PI/180,mx=(b.x+b.width/2)/f-W/2,my=(b.y+b.height/2)/f-H/2,cx=mx*Math.cos(rad)-my*Math.sin(rad)+W/2,cy=mx*Math.sin(rad)+my*Math.cos(rad)+H/2;o.box={x:cx-b.width/f/2,y:cy-b.height/f/2,width:b.width/f,height:b.height/f}}seen.set(t,o)}
+   for(const q of await detector.detect(c)){const t=String(q.rawValue||'').trim(),b=q.boundingBox;if(!t)continue;const o=seen.get(t)||{n:0,t};o.n++;if(!a||!o.box){o.tilt=a;const rad=-a*Math.PI/180,mx=(b.x+b.width/2)/f-W/2,my=(b.y+b.height/2)/f-H/2,cx=mx*Math.cos(rad)-my*Math.sin(rad)+W/2,cy=mx*Math.sin(rad)+my*Math.cos(rad)+H/2;o.box={x:cx-b.width/f/2,y:cy-b.height/f/2,width:b.width/f,height:b.height/f}}seen.set(t,o)}
    if([...seen.values()].some(o=>o.n>1))break}
   const far=o=>Math.hypot(o.box.x+o.box.width/2-W/2,o.box.y+o.box.height/2-H/2)-o.box.width*.5,hit=[...seen.values()].filter(o=>o.n>1).sort((a,b)=>far(a)-far(b))[0];
   if(hit){const code=hit.t,m=S.memory[code];if(m&&m.ok&&m.price>0)return{code,v:m.price,sure:true};
@@ -703,19 +774,19 @@ async function readShot(s){
    const b=hit.box,x0=Math.max(0,b.x-b.width*1.7),y0=Math.max(0,b.y-b.width*1.5),x1=Math.min(W,b.x+b.width*2.7),y1=Math.min(H,b.y+b.height+b.width*1.5),z=Math.min(1.6,620/b.width);
    const box={x:(b.x-x0)*z,y:(b.y-y0)*z,width:b.width*z,height:b.height*z};votes=[];let p=null;const SW=scaleValue(code);
    for(let i=0;i<(SW?4:2)&&!(p&&p.sure);i++){cam=piece(P,x0,y0,x1-x0,y1-y0,z*(i%2?.93:1));const f=i%2?.93:1,q=await readPrice(true,{x:box.x*f,y:box.y*f,width:box.width*f,height:box.height*f},SW).catch(()=>null);if(q&&(!p||q.sure||SW))p=q}
-   return{code,v:p?p.v:0,sure:!!(p&&p.sure)}}
-  return{code:'',v:await cardPrice(P,W,H),sure:false};
+   return{code,v:p?p.v:0,sure:!!(p&&p.sure),name:readName(P,W,H,{bar:b,tilt:hit.tilt||0})}}
+  const q=await cardPrice(P,W,H);return{code:'',v:q.v,sure:false,name:q.at?readName(P,W,H,q):null};
  }finally{URL.revokeObjectURL(u)}
 }
 /* a card without a barcode: read overlapping pieces of the photo; the price is the value most of them agree on */
 async function cardPrice(P,W,H){
- const got=new Map(),M=Math.min(W,H);
+ const got=new Map(),where=new Map(),M=Math.min(W,H);
  for(const a of [0,6,-6]){
   for(const f of [1,.75,.55,.4]){const w=Math.min(W,M*f*1.25),h=M*f;cam=piece(P,(W-w)/2,(H-h)/2,w,h,Math.min(1.5,1100/w),a);
-   const q=await readPrice(true).catch(()=>null);if(q&&q.v>0){const v=q.v.toFixed(2);got.set(v,(got.get(v)||0)+(q.sure?2:.6)+(q.dec?1:0))}}
+   const q=await readPrice(true).catch(()=>null);if(q&&q.v>0){const v=q.v.toFixed(2);got.set(v,(got.get(v)||0)+(q.sure?2:.6)+(q.dec?1:0));if(q.at&&!where.has(v)){const z=cam.width/w,t=-a*Math.PI/180,mx=((q.at.x0+q.at.x1)/2-cam.width/2)/z,my=((q.at.y0+q.at.y1)/2-cam.height/2)/z,cx=W/2+mx*Math.cos(t)-my*Math.sin(t),cy=H/2+mx*Math.sin(t)+my*Math.cos(t),hw=(q.at.x1-q.at.x0)/z/2,hh=(q.at.y1-q.at.y0)/z/2;where.set(v,{tilt:a,at:{x0:cx-hw,x1:cx+hw,y0:cy-hh,y1:cy+hh}})}}}
   const t=[...got].sort((x,y)=>y[1]-x[1]);if(t[0]&&t[0][1]>=5&&t[0][1]>=1.8*(t[1]?t[1][1]:0))break}
  const t=[...got].sort((x,y)=>y[1]-x[1]);
- return t[0]&&t[0][1]>=3&&t[0][1]>=1.4*(t[1]?t[1][1]:0)?+t[0][0]:0;
+ return t[0]&&t[0][1]>=3&&t[0][1]>=1.4*(t[1]?t[1][1]:0)?{v:+t[0][0],...where.get(t[0][0])}:{v:0};
 }
 
 /* ===== receipt: photo -> lines -> check the sum -> compare with the cart ===== */
