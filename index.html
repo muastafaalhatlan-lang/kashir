@@ -94,6 +94,7 @@ dialog::backdrop{background:#0008}
 .rcv.warn{border-color:#e08600;background:#e0860018}#rcGaps ul{list-style:none;margin:0;padding:0}.gap{border-inline-start:4px solid #e08600;padding-inline-start:8px}.rcr .gAdd{width:auto;padding:0 12px}.rcScroll{max-height:60vh;overflow:auto;border:1px solid var(--line);border-radius:10px}#rcView{position:relative}#rcImg{display:block;width:100%}#rcMarks i{position:absolute;left:0;right:0;pointer-events:none}#rcMarks .got{background:#1fbf6540}#rcMarks .lost{background:#e0860055}
 #rcPhoto{margin:10px 0}#rcPhoto summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 .shoot{display:flex;gap:8px;margin:8px 0}.shoot button{flex:1;min-height:52px}.shoot .pri{flex:2;font-size:18px}
+#sumRow{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:14px 0;font-weight:700;font-size:1.15rem}#sumRow small{font-weight:400;font-size:.85rem}#sumRow b{font-size:1.7rem}#sumRow b small{margin-inline-start:6px}
 #shList{list-style:none;margin:8px 0 0;padding:0}.sh{display:grid;grid-template-columns:96px 1fr;gap:10px;padding:10px 0;border-top:1px solid var(--line,#ccc)}
 .sh img{width:96px;height:96px;object-fit:cover;border-radius:10px}.sh .row2{display:flex;gap:6px;margin-top:6px}.sh input{min-width:0;width:100%}.sh .row2 button{flex:none;padding:0 14px}
 </style>
@@ -151,6 +152,7 @@ dialog::backdrop{background:#0008}
 
 <h2>السلة</h2>
 <ul id="list"></ul>
+<div id="sumRow" role="status" hidden><span>المجموع <small id="sumN"></small></span><b class="n" id="sumT"></b></div>
 <div class="foot">
  <button id="budBtn">الميزانية</button>
  <button id="undoBtn">تراجع</button>
@@ -204,7 +206,7 @@ const total=()=>S.cart.reduce((a,i)=>a+i.price*i.qty,0);
 const count=()=>S.cart.reduce((a,i)=>a+i.qty,0);
 
 function render(){
- const t=total();$('total').innerHTML=fmt(t)+'<small>ريال</small>';$('cnt').textContent=count();
+ const t=total();$('total').innerHTML=fmt(t)+'<small>ريال</small>';$('cnt').textContent=count();$('sumRow').hidden=!S.cart.length;$('sumT').innerHTML=fmt(t)+'<small>ريال</small>';$('sumN').textContent='('+count()+' قطعة)';
  const b=S.budget,bar=$('bar');bar.hidden=!(b>0);
  if(b>0){bar.firstElementChild.style.width=Math.min(100,t/b*100)+'%';bar.classList.toggle('over',t>b);$('bud').textContent=t<=b?'متبقي '+fmt(b-t):'تجاوزت بـ '+fmt(t-b)}else $('bud').textContent='';
  $('list').innerHTML=S.cart.length?S.cart.map(i=>'<li class="it'+(i.id===lastNew?' new':'')+'" data-id="'+esc(i.id)+'"><div><button data-a="n" class="nm" aria-label="عدّل اسم '+esc(i.name||'المنتج')+'">'+esc(i.name||'منتج')+'</button><div class="sub"><span class="n">'+fmt(i.price)+'</span> ريال للقطعة</div></div><div class="sum n">'+fmt(i.price*i.qty)+'</div><div class="ctl"><button data-a="m" aria-label="أنقص">−</button><span class="q n">'+i.qty+'</span><button data-a="p" aria-label="زد">+</button><button data-a="e">تعديل</button><button data-a="d" class="del">حذف</button></div></li>').join(''):'<li class="empty">السلة فاضية. اضغط «ابدأ المسح» ووجّه الكاميرا على بطاقة السعر.</li>';
