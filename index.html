@@ -95,6 +95,10 @@ dialog::backdrop{background:#0008}
 #rcPhoto{margin:10px 0}#rcPhoto summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 .shoot{display:flex;gap:8px;margin:8px 0}.shoot button{flex:1;min-height:52px}.shoot .pri{flex:2;font-size:18px}
 #sumRow{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:14px 0;font-weight:700;font-size:1.15rem}#sumRow small{font-weight:400;font-size:.85rem}#sumRow b{font-size:1.7rem}#sumRow b small{margin-inline-start:6px}
+#dsBreak{padding-top:12px}#dsBreak div{display:flex;justify-content:space-between;gap:12px;padding:3px 0}#dsBreak .off,.dsOff{color:light-dark(#0f7a3d,#4fd08a)}#dsBreak .off span{min-width:0;overflow-wrap:anywhere}#dsBreak b,.dsOff{white-space:nowrap}
+#ds label{display:block;margin-top:10px;font-size:14px}#ds select,#ds label input:not([type=checkbox]){display:block;width:100%;min-width:0;box-sizing:border-box;min-height:46px;margin-top:4px;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+#ds .dsTwo{display:grid;grid-template-columns:1fr 1fr;gap:10px}#ds .dsTwo[hidden]{display:none}#ds summary{min-height:44px;display:flex;align-items:center;cursor:pointer}#ds .dsCk{display:flex;gap:8px;align-items:center;min-height:44px}#ds .dsCk input{width:22px;height:22px}
+#dsList li{padding:10px 0;border-top:1px solid var(--line)}#dsList .foot{margin-top:6px}#dsList .foot button{flex:0 1 auto;min-height:40px;padding:4px 12px}#dsForm{border-top:1px solid var(--line);padding-top:12px}#dsLog li{padding:8px 0;border-top:1px solid var(--line);font-size:14px}
 #shList{list-style:none;margin:8px 0 0;padding:0}.sh{display:grid;grid-template-columns:96px 1fr;gap:10px;padding:10px 0;border-top:1px solid var(--line,#ccc)}
 .sh img{width:96px;height:96px;object-fit:cover;border-radius:10px}.sh .row2{display:flex;gap:6px;margin-top:6px}.sh input{min-width:0;width:100%}.sh .row2 button{flex:none;padding:0 14px}
 </style>
@@ -152,7 +156,30 @@ dialog::backdrop{background:#0008}
 
 <h2>السلة</h2>
 <ul id="list"></ul>
-<div id="sumRow" role="status" hidden><span>المجموع <small id="sumN"></small></span><b class="n" id="sumT"></b></div>
+<div id="dsBreak" hidden></div>
+<div id="sumRow" role="status" hidden><span><span id="sumL">المجموع</span> <small id="sumN"></small></span><b class="n" id="sumT"></b></div>
+<p class="small" id="dsVat" style="margin:-8px 0 10px" hidden></p>
+<button id="dsBtn" style="width:100%" aria-expanded="false" aria-controls="ds">🏷️ خصم عند الكاشير</button>
+<section class="panel" id="ds" aria-label="خصم عند الكاشير" hidden>
+ <b>خصم عند الكاشير</b><p class="small" style="margin:4px 0 8px">أسعار الرف في السلة لا تتغير، والخصم يُطرح من المجموع.</p>
+ <ul id="dsList"></ul>
+ <form id="dsForm">
+  <b id="dsH">أضف خصمًا</b>
+  <label>نوع الخصم<select id="dsK"><option value="percent">نسبة ٪</option><option value="amount">مبلغ بالريال</option><option value="unit_price">سعر خاص للحبة</option><option value="buy_get">اشترِ واحصل مجانًا</option></select></label>
+  <label>على<select id="dsS"></select></label>
+  <label id="dsVl"><span id="dsVt">النسبة</span><input id="dsV" class="n" inputmode="decimal" autocomplete="off"></label>
+  <div class="dsTwo" id="dsBG" hidden><label>اشترِ<input id="dsBuy" class="n" inputmode="numeric" value="2"></label><label>والمجاني<input id="dsGet" class="n" inputmode="numeric" value="1"></label></div>
+  <details id="dsMore"><summary>شروط الخصم (اختياري)</summary>
+   <div class="dsTwo"><label>أقل مبلغ شراء<input id="dsMin" class="n" inputmode="decimal" autocomplete="off"></label><label>أقصى خصم<input id="dsCap" class="n" inputmode="decimal" autocomplete="off"></label></div>
+   <label>اسم الخصم<input id="dsN" autocomplete="off"></label>
+   <label>ينتهي في<input id="dsTo" type="date"></label>
+   <label class="dsCk"><input id="dsEx" type="checkbox"> لا يُجمع مع خصم آخر</label>
+  </details>
+  <p class="small" style="margin:8px 0">الخصم بلا تاريخ انتهاء يعمل لهذا المشوار فقط، ثم يتوقف ويبقى محفوظًا.</p>
+  <div class="foot"><button class="pri" id="dsAdd">أضف الخصم</button><button type="button" id="dsNo" hidden>إلغاء التعديل</button></div>
+ </form>
+ <details id="dsLogBox"><summary>سجل الخصومات</summary><ul id="dsLog"></ul></details>
+</section>
 <div class="foot">
  <button id="budBtn">الميزانية</button>
  <button id="undoBtn">تراجع</button>
@@ -196,20 +223,59 @@ const fmt=v=>(Math.round(v*100)/100).toLocaleString('en-US',{minimumFractionDigi
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const today=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 
-let S={cart:[],budget:0,trips:[],memory:{}};
+let S={cart:[],budget:0,trips:[],memory:{},rules:[],dlog:[]};
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 const hist=[];let lastNew=null;
 const saveLocal=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
-const snap=trips=>{hist.push(JSON.stringify({cart:S.cart,budget:S.budget,...(trips===true?{trips:S.trips}:{})}));if(hist.length>60)hist.shift()};
+const snap=trips=>{hist.push(JSON.stringify({cart:S.cart,budget:S.budget,rules:S.rules,...(trips===true?{trips:S.trips}:{})}));if(hist.length>60)hist.shift()};
 const commit=()=>{saveLocal();render();renderReceipt()};
-const total=()=>S.cart.reduce((a,i)=>a+i.price*i.qty,0);
+/* ===== discount at the checkout. Shelf prices never change: this works out what comes off. All money here is whole halalas.
+   See docs/checkout-discounts.md for the rules */
+/*ENGINE*/
+const VAT=15,PRIO={line:{unit_price:10,buy_get:20,percent:30,amount:40},order:{percent:50,amount:60}};
+/* share D between the weights so that the parts add up to exactly D */
+function share(D,w){const T=w.reduce((a,b)=>a+b,0);if(!(T>0)||!(D>0))return w.map(()=>0);D=Math.min(D,T);const x=w.map(v=>D*v/T),o=x.map(Math.floor);let left=D-o.reduce((a,b)=>a+b,0);
+ for(const k of x.map((v,k)=>k).sort((a,b)=>(x[b]-o[b])-(x[a]-o[a])||a-b)){if(left<=0)break;if(o[k]<w[k]){o[k]++;left--}}return o}
+const fits=(r,i)=>{const m=r.match;return!m||!!(i.code&&(m.codes||[]).includes(i.code)||(m.names||[]).some(n=>n&&n===i.name)||(m.items||[]).includes(i.id))};
+function checkout(items,rules,day){
+ const G=items.map(i=>Math.round(i.price*i.qty*100)),gross=G.reduce((a,b)=>a+b,0),why={},hal=v=>Math.round(v*100);
+ const live=rules.filter(r=>{const w=r.when||{},s=!r.enabled?'off':w.from&&day<w.from?'early':w.to&&day>w.to?'ended':!items.some(i=>fits(r,i))?'none':'';if(s)why[r.id]={s};return!s}).map((r,k)=>({r,k})).sort((a,b)=>a.r.priority-b.r.priority||a.k-b.k).map(x=>x.r);
+ const run=list=>{
+  const left=[...G],lock=G.map(()=>false),off=G.map(()=>0),done=[],no={};
+  for(const r of list){
+   const b=r.benefit,w=r.when||{},m=items.map((i,k)=>k).filter(k=>!lock[k]&&left[k]>0&&fits(r,items[k]));if(!m.length){no[r.id]={s:'beaten'};continue}
+   const base=m.reduce((t,k)=>t+(r.scope==='order'?left[k]:G[k]),0);if(w.minSpend&&base<hal(w.minSpend)){no[r.id]={s:'min',need:hal(w.minSpend)-base};continue}
+   let d;
+   if(b.type==='percent')d=r.scope==='order'?share(Math.round(base*b.value/100),m.map(k=>left[k])):m.map(k=>Math.round(left[k]*b.value/100));
+   else if(b.type==='amount')d=r.scope==='order'?share(hal(b.value),m.map(k=>left[k])):m.map(k=>Math.min(left[k],hal(b.value*items[k].qty)));
+   else if(b.type==='unit_price')d=m.map(k=>Math.max(0,left[k]-hal(b.value*items[k].qty)));
+   else{ /* dearest first, so that the cheapest of every group is the free one */
+    const u=[];m.forEach((k,j)=>{const q=Math.floor(items[k].qty);for(let n=0;n<q;n++)u.push({j,p:Math.floor(left[k]/items[k].qty)})});u.sort((a,b)=>b.p-a.p);d=m.map(()=>0);const g=b.buy+b.get;
+    for(let n=0;n+g<=u.length;n+=g)for(const x of u.slice(n+b.buy,n+g))d[x.j]+=x.p;
+    if(u.length<g){no[r.id]={s:'qty',need:g-u.length};continue}}
+   if(b.cap){const c=hal(b.cap),t=d.reduce((a,v)=>a+v,0);if(t>c)d=share(c,d)}
+   const t=d.reduce((a,v)=>a+v,0);if(!t){no[r.id]={s:'zero'};continue}
+   m.forEach((k,j)=>{left[k]-=d[j];if(r.scope!=='order')off[k]+=d[j];if(!r.stackable)lock[k]=b.type==='buy_get'||r.scope==='order'||d[j]>0});
+   done.push({id:r.id,name:r.name,scope:r.scope,off:t,lines:m.map((k,j)=>({item:items[k].id,off:d[j]})).filter(l=>l.off)});
+  }
+  return{done,no,off,disc:done.reduce((a,x)=>a+x.off,0)}};
+ /* a rule that does not combine is used only where that leaves the shopper with the lower total */
+ const alone=live.filter(r=>!r.stackable).slice(0,8),free=live.filter(r=>r.stackable);let best=null;
+ for(let k=0;k<1<<alone.length;k++){const q=run([...alone.filter((r,j)=>k>>j&1),...free]);if(!best||q.disc>best.disc)best=q}
+ for(const r of live)if(!best.done.some(x=>x.id===r.id))why[r.id]=best.no[r.id]||run([r]).no[r.id]||{s:'beaten'};
+ const net=gross-best.disc;return{gross,disc:best.disc,net,vat:Math.round(net*VAT/(100+VAT)),done:best.done,off:best.off,why};
+}
+/*END*/
+const bill=()=>checkout(S.cart,S.rules,today());
+const total=()=>bill().net/100;
 const count=()=>S.cart.reduce((a,i)=>a+i.qty,0);
 
 function render(){
- const t=total();$('total').innerHTML=fmt(t)+'<small>ريال</small>';$('cnt').textContent=count();$('sumRow').hidden=!S.cart.length;$('sumT').innerHTML=fmt(t)+'<small>ريال</small>';$('sumN').textContent='('+count()+' قطعة)';
+ const B=bill(),t=B.net/100;$('total').innerHTML=fmt(t)+'<small>ريال</small>';$('cnt').textContent=count();$('sumRow').hidden=!S.cart.length;$('sumT').innerHTML=fmt(t)+'<small>ريال</small>';$('sumN').textContent='('+count()+' قطعة)';
+ const D=B.disc>0;$('sumL').textContent=D?'المطلوب عند الكاشير':'المجموع';$('dsBreak').hidden=$('dsVat').hidden=!D;$('dsBreak').innerHTML=D?'<div><span>مجموع أسعار الرف</span><b class="n">'+fmt(B.gross/100)+'</b></div>'+B.done.map(x=>'<div class="off"><span>'+esc(x.name)+'</span><b class="n" dir="ltr">−'+fmt(x.off/100)+'</b></div>').join(''):'';$('dsVat').textContent=D?'المبلغ شامل ضريبة القيمة المضافة '+VAT+'٪: '+fmt(B.vat/100)+' ريال':'';renderRules(B);
  const b=S.budget,bar=$('bar');bar.hidden=!(b>0);
  if(b>0){bar.firstElementChild.style.width=Math.min(100,t/b*100)+'%';bar.classList.toggle('over',t>b);$('bud').textContent=t<=b?'متبقي '+fmt(b-t):'تجاوزت بـ '+fmt(t-b)}else $('bud').textContent='';
- $('list').innerHTML=S.cart.length?S.cart.map(i=>'<li class="it'+(i.id===lastNew?' new':'')+'" data-id="'+esc(i.id)+'"><div><button data-a="n" class="nm" aria-label="عدّل اسم '+esc(i.name||'المنتج')+'">'+esc(i.name||'منتج')+'</button><div class="sub"><span class="n">'+fmt(i.price)+'</span> ريال للقطعة</div></div><div class="sum n">'+fmt(i.price*i.qty)+'</div><div class="ctl"><button data-a="m" aria-label="أنقص">−</button><span class="q n">'+i.qty+'</span><button data-a="p" aria-label="زد">+</button><button data-a="e">تعديل</button><button data-a="d" class="del">حذف</button></div></li>').join(''):'<li class="empty">السلة فاضية. اضغط «ابدأ المسح» ووجّه الكاميرا على بطاقة السعر.</li>';
+ $('list').innerHTML=S.cart.length?S.cart.map((i,k)=>'<li class="it'+(i.id===lastNew?' new':'')+'" data-id="'+esc(i.id)+'"><div><button data-a="n" class="nm" aria-label="عدّل اسم '+esc(i.name||'المنتج')+'">'+esc(i.name||'منتج')+'</button><div class="sub"><span class="n">'+fmt(i.price)+'</span> ريال للقطعة'+(B.off[k]?' <span class="dsOff">• خصم '+fmt(B.off[k]/100)+' عند الكاشير</span>':'')+'</div></div><div class="sum n">'+fmt(i.price*i.qty)+'</div><div class="ctl"><button data-a="m" aria-label="أنقص">−</button><span class="q n">'+i.qty+'</span><button data-a="p" aria-label="زد">+</button><button data-a="e">تعديل</button><button data-a="d" class="del">حذف</button></div></li>').join(''):'<li class="empty">السلة فاضية. اضغط «ابدأ المسح» ووجّه الكاميرا على بطاقة السعر.</li>';
  lastNew=null;
  const tr=[...S.trips].sort((a,b)=>b.at-a.at),mk=today().slice(0,7),mon=tr.filter(x=>x.date.startsWith(mk)),sum=mon.reduce((a,x)=>a+x.total,0);
  $('month').innerHTML='<div><span class="small">مجموع هذا الشهر</span><b class="n">'+fmt(sum)+'</b><span class="small">ريال في '+mon.length+' مشوار</span></div><div><span class="small">متوسط المشوار</span><b class="n">'+fmt(mon.length?sum/mon.length:0)+'</b><span class="small">ريال</span></div>';
@@ -222,12 +288,47 @@ function renderTrips(tr=[...S.trips].sort((a,b)=>b.at-a.at)){
  const state=x=>{const q=x.rc;if(!q)return'<span class="small">لم تُراجع فاتورته</span>';return q.sumOk&&q.bagOk?'<span class="tOk">✓ فاتورته صحيحة ومطابقة</span>':'<span class="tBad">✗ '+(q.sumOk?'فاتورته لا تطابق المسجّل':q.short?'مراجعة فاتورته لم تكتمل':'مجموع أسطر فاتورته أكبر من إجماليها')+'</span>'};
  $('trips').innerHTML=tr.length?tr.map(x=>{const on=x.id===openTrip,it=x.items||[];
   return'<li class="trip" data-id="'+esc(x.id)+'"><button data-a="open" class="tHead" aria-expanded="'+on+'"><span><span>'+esc(x.date)+' — '+x.count+' قطعة</span><span class="small">'+esc((x.names||[]).slice(0,4).join('، '))+'</span>'+state(x)+'</span><b class="n">'+fmt(x.total)+'</b><span aria-hidden="true">'+(on?'▴':'▾')+'</span></button>'+
-  (on?'<div class="tBody">'+(it.length?'<ol>'+it.map(i=>'<li><span>'+esc(i.name||'منتج')+(i.qty>1?' ×'+i.qty:'')+'</span><b class="n">'+fmt(i.price*i.qty)+'</b></li>').join('')+'</ol>':'<p class="small">هذا المشوار حُفظ قبل إضافة حفظ المنتجات، فالمسجّل منه الإجمالي فقط. صوّر فاتورته لتدقيقها وحفظ أسعارها.</p>')+
+  (on?'<div class="tBody">'+(it.length?'<ol>'+it.map(i=>'<li><span>'+esc(i.name||'منتج')+(i.qty>1?' ×'+i.qty:'')+'</span><b class="n">'+fmt(i.price*i.qty)+'</b></li>').join('')+(x.disc&&Math.abs(x.gross-x.disc-x.total)<.005?x.dsc.map(d=>'<li class="dsOff"><span>'+esc(d.name)+'</span><b class="n" dir="ltr">−'+fmt(d.off)+'</b></li>').join(''):'')+'</ol>':'<p class="small">هذا المشوار حُفظ قبل إضافة حفظ المنتجات، فالمسجّل منه الإجمالي فقط. صوّر فاتورته لتدقيقها وحفظ أسعارها.</p>')+
    '<div class="foot">'+(x.rc?'<button data-a="view" class="pri">افتح مراجعة الفاتورة</button><button data-a="shot">صوّر الفاتورة من جديد</button>':'<button data-a="shot" class="pri">صوّر فاتورته وراجعها</button>')+'<button data-a="del" class="del">حذف المشوار</button></div></div>':'')+'</li>'}).join(''):'<li class="small">لا توجد مشاوير محفوظة بعد.</li>';
 }
 function toast(msg,canUndo){$('tMsg').textContent=msg;$('tBtn').hidden=!canUndo;$('toast').hidden=false;clearTimeout(tT);tT=setTimeout(()=>$('toast').hidden=true,3500)}
 $('tBtn').onclick=()=>{undo();$('toast').hidden=true};
-function undo(){const h=hist.pop();if(!h)return toast('لا يوجد شيء للتراجع');Object.assign(S,JSON.parse(h));commit()}
+function undo(){const h=hist.pop();if(!h)return toast('لا يوجد شيء للتراجع');const o=JSON.stringify(S.rules),n=S.trips;Object.assign(S,JSON.parse(h));if(JSON.stringify(S.rules)!==o)logDs('undone',{name:'تراجع عن آخر تغيير'});for(const x of n)if(x.disc&&!S.trips.some(y=>y.id===x.id))logDs('voided',{name:'أُلغي حفظ المشوار',trip:x.id,disc:-x.disc});commit()}
+
+/* ===== the discount button ===== */
+/* the log only grows: nothing in the app edits an entry */
+function logDs(action,x){S.dlog.push({id:uid(),at:new Date().toISOString(),action,...x});if(S.dlog.length>500)S.dlog.splice(0,S.dlog.length-500)}
+let dsEdit=null;
+const dsVal=()=>$('dsK').value;
+function dsOn(m){if(!m)return'كل السلة';const i=S.cart.find(i=>fits({match:m},i));return m.label||(i&&i.name)||'منتج'}
+function dsName(r){const b=r.benefit,on=r.match?' على '+dsOn(r.match):'';return b.type==='percent'?'خصم '+b.value+'٪'+on:b.type==='amount'?'خصم '+fmt(b.value)+' ريال'+(r.match?' للحبة'+on:''):b.type==='unit_price'?'سعر خاص '+fmt(b.value)+on:'اشترِ '+b.buy+' واحصل على '+b.get+on}
+const DSWHY={off:()=>'متوقف',early:()=>'لم يبدأ بعد',ended:()=>'انتهى تاريخه',none:()=>'المنتج ليس في السلة',min:w=>'أضف '+fmt(w.need/100)+' ريال ليعمل',qty:w=>'أضف '+w.need+' قطعة ليعمل',beaten:()=>'لم يُطبّق: يوجد خصم أوفر لا يُجمع معه',zero:()=>'لا يخفض السعر الحالي'};
+function renderRules(B=bill()){
+ $('dsBtn').textContent='🏷️ خصم عند الكاشير'+(B.disc?' (−'+fmt(B.disc/100)+')':'');if($('ds').hidden)return;
+ $('dsList').innerHTML=S.rules.map(r=>{const a=B.done.find(x=>x.id===r.id),w=B.why[r.id],c=[];if(r.when&&r.when.minSpend)c.push('من '+fmt(r.when.minSpend)+' ريال');if(r.benefit.cap)c.push('بحد أقصى '+fmt(r.benefit.cap));if(r.when&&r.when.to)c.push('حتى '+r.when.to);if(!r.stackable)c.push('لا يُجمع مع غيره');
+  return'<li data-id="'+esc(r.id)+'"><b>'+esc(r.name)+'</b><div class="small">'+esc(c.join(' • '))+'</div><div class="'+(a?'dsOff':'small')+'">'+(a?'خصم الآن '+fmt(a.off/100)+' ريال':S.cart.length||w&&w.s==='off'?esc(w?DSWHY[w.s](w):''):'السلة فاضية')+'</div><div class="foot"><button type="button" data-a="t" aria-pressed="'+!!r.enabled+'">'+(r.enabled?'إيقاف':'تشغيل')+'</button><button type="button" data-a="e">تعديل</button><button type="button" data-a="d" class="del">حذف</button></div></li>'}).join('');
+ const s=$('dsS'),v=s.value;s.innerHTML='<option value="">كل السلة</option>'+S.cart.map(i=>'<option value="'+esc(i.id)+'">'+esc((i.name||'منتج')+' — '+fmt(i.price))+'</option>').join('')+(dsEdit&&dsEdit.match?'<option value="=">'+esc(dsOn(dsEdit.match))+'</option>':'');s.value=[...s.options].some(o=>o.value===v)?v:'';
+ const A={added:'أُضيف',changed:'عُدّل',on:'شُغّل',off:'أُوقف',deleted:'حُذف',applied:'طُبّق عند الحفظ',undone:'تراجع',voided:'أُلغي'};
+ $('dsLogBox').hidden=!S.dlog.length;$('dsLog').innerHTML=S.dlog.slice(-50).reverse().map(x=>'<li>'+esc(A[x.action]||x.action)+': '+esc(x.name||'')+(x.action==='applied'?' <span class="n">'+fmt(x.gross)+' ← '+fmt(x.net)+'</span>':'')+'<br><span class="small n">'+esc(new Date(x.at).toLocaleString('en-GB'))+'</span></li>').join('');
+}
+function dsShape(){const k=dsVal();$('dsVl').hidden=k==='buy_get';$('dsBG').hidden=k!=='buy_get';$('dsVt').textContent=k==='percent'?'النسبة ٪':k==='amount'?($('dsS').value?'المبلغ لكل حبة (ريال)':'المبلغ (ريال)'):'سعر الحبة عند الكاشير (ريال)'}
+$('dsK').onchange=$('dsS').onchange=dsShape;
+function dsClear(){dsEdit=null;$('dsForm').reset();$('dsMore').open=false;$('dsH').textContent='أضف خصمًا';$('dsAdd').textContent='أضف الخصم';$('dsNo').hidden=true;renderRules();$('dsS').value='';dsShape()}
+$('dsNo').onclick=dsClear;
+$('dsBtn').onclick=()=>{const h=$('ds').hidden;$('ds').hidden=!h;$('dsBtn').setAttribute('aria-expanded',h);if(h)dsClear()};
+$('dsForm').onsubmit=e=>{e.preventDefault();const k=dsVal(),s=$('dsS').value,v=num($('dsV').value),bad=(id,t)=>{$(id).focus();toast(t)};
+ if(k==='buy_get'){if(!(num($('dsBuy').value)>=1&&Number.isInteger(num($('dsBuy').value))))return bad('dsBuy','اكتب عددًا صحيحًا');if(!(num($('dsGet').value)>=1&&Number.isInteger(num($('dsGet').value))))return bad('dsGet','اكتب عددًا صحيحًا')}
+ else if(!(v>0))return bad('dsV',k==='percent'?'اكتب النسبة':'اكتب المبلغ');
+ if(k==='percent'&&v>100)return bad('dsV','النسبة لا تزيد عن 100');
+ if(k==='unit_price'&&!s)return bad('dsS','اختر المنتج صاحب السعر الخاص');
+ let match=null;if(s==='=')match=dsEdit.match;else if(s){const i=S.cart.find(i=>i.id===s);match=i.code?{codes:[i.code]}:{items:[i.id],...(i.name?{names:[i.name]}:{})};match.label=i.name||'منتج '+fmt(i.price)}
+ const scope=match||k==='buy_get'?'line':'order',mn=num($('dsMin').value),cap=num($('dsCap').value),when={};if(mn>0)when.minSpend=mn;if($('dsTo').value)when.to=$('dsTo').value;
+ const q={id:dsEdit?dsEdit.id:uid(),name:'',enabled:true,scope,priority:PRIO[scope][k],stackable:!$('dsEx').checked,match,when,benefit:{type:k,...(k==='buy_get'?{buy:num($('dsBuy').value),get:num($('dsGet').value)}:{value:v}),...(cap>0?{cap}:{})}};q.name=$('dsN').value.trim()||dsName(q);
+ snap();const at=S.rules.findIndex(r=>r.id===q.id);logDs(at<0?'added':'changed',{rule:q.id,name:q.name,before:at<0?null:S.rules[at],after:q});if(at<0)S.rules.push(q);else S.rules[at]=q;commit();dsClear();const B=bill(),a=B.done.find(x=>x.id===q.id),w=B.why[q.id];toast(a?'خصم '+fmt(a.off/100)+' ريال':S.cart.length&&w?'حُفظ الخصم. '+DSWHY[w.s](w):'حُفظ الخصم',true)};
+$('dsList').onclick=e=>{const b=e.target.closest('button');if(!b)return;const r=S.rules.find(r=>r.id===b.closest('li').dataset.id);if(!r)return;const a=b.dataset.a;
+ if(a==='t'){snap();const q={...r,enabled:!r.enabled};S.rules=S.rules.map(x=>x===r?q:x);logDs(q.enabled?'on':'off',{rule:r.id,name:r.name});commit()}
+ else if(a==='d'){snap();S.rules=S.rules.filter(x=>x!==r);logDs('deleted',{rule:r.id,name:r.name,before:r,after:null});if(dsEdit&&dsEdit.id===r.id)dsClear();commit();toast('حُذف الخصم',true)}
+ else{dsClear();dsEdit=r;renderRules();const f=r.benefit,w=r.when||{};$('dsK').value=f.type;$('dsS').value=r.match?'=':'';$('dsV').value=f.value??'';$('dsBuy').value=f.buy||2;$('dsGet').value=f.get||1;$('dsMin').value=w.minSpend||'';$('dsCap').value=f.cap||'';$('dsTo').value=w.to||'';$('dsEx').checked=!r.stackable;$('dsN').value=r.name===dsName(r)?'':r.name;$('dsMore').open=!!(w.minSpend||f.cap||w.to||!r.stackable||$('dsN').value);$('dsH').textContent='عدّل الخصم';$('dsAdd').textContent='احفظ التعديل';$('dsNo').hidden=false;dsShape();$('dsForm').scrollIntoView({block:'nearest'})}};
 
 function addItem(name,price,qty=1,code='',typed=false){
  snap();name=(name||'').trim();
@@ -248,10 +349,12 @@ $('list').onclick=async e=>{const b=e.target.closest('button');if(!b)return;cons
 $('undoBtn').onclick=undo;
 $('budBtn').onclick=async()=>{const v=await ask('الميزانية','كم تريد أن تصرف؟ (فارغ = بدون ميزانية)',S.budget?String(S.budget):'');if(v===null)return;snap();S.budget=num(v)>0?num(v):0;commit()};
 $('clrBtn').onclick=async()=>{if(!S.cart.length)return;if(!await ask('تفريغ السلة؟','يُحذف كل ما في السلة (تقدر تتراجع).'))return;snap();S.cart=[];commit()};
-$('doneBtn').onclick=async()=>{if(!S.cart.length)return toast('السلة فاضية');const t=total();
- if(!await ask('حفظ المشوار','الإجمالي '+fmt(t)+' ريال. نحفظه في سجل استهلاكك ونفرّغ السلة؟'))return;
- const id=uid(),got=R&&!R.trip?R:null;snap(true);
- S.trips.push({id,at:Date.now(),date:today(),total:Math.round(t*100)/100,count:count(),names:S.cart.map(i=>i.name).filter(Boolean),items:S.cart.map(({id,name,price,qty,code})=>({id,name,price,qty,code}))});
+$('doneBtn').onclick=async()=>{if(!S.cart.length)return toast('السلة فاضية');let B=bill(),t=B.net/100;
+ if(!await ask('حفظ المشوار',(B.disc?'أسعار الرف '+fmt(B.gross/100)+'، والخصم '+fmt(B.disc/100)+'. ':'')+'الإجمالي '+fmt(t)+' ريال. نحفظه في سجل استهلاكك ونفرّغ السلة؟'))return;
+ B=bill();t=B.net/100;const id=uid(),got=R&&!R.trip?R:null;snap(true);
+ S.trips.push({id,at:Date.now(),date:today(),total:Math.round(t*100)/100,count:count(),names:S.cart.map(i=>i.name).filter(Boolean),items:S.cart.map(({id,name,price,qty,code})=>({id,name,price,qty,code})),...(B.disc?{gross:B.gross/100,disc:B.disc/100,vat:B.vat/100,dsc:B.done.map(x=>({id:x.id,name:x.name,off:x.off/100}))}:{})});
+ if(B.disc)logDs('applied',{name:B.done.map(x=>x.name).join('، '),trip:id,gross:B.gross/100,disc:B.disc/100,net:t,vat:B.vat/100,vatRate:VAT,rules:B.done.map(x=>({rule:x.id,name:x.name,off:x.off/100,lines:x.lines.map(l=>({item:l.item,off:l.off/100})),snapshot:S.rules.find(r=>r.id===x.id)}))});
+ S.rules=S.rules.map(r=>r.enabled&&!(r.when&&r.when.to)?{...r,enabled:false}:r); /* without an end date it was for this trip */
  S.cart=[];if(got){R.trip=id;putPics(id,got)}commit();if(got)closeReceipt();toast('حُفظ المشوار: '+fmt(t)+' ريال',true)};
 $('trips').onclick=async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const id=b.closest('li.trip').dataset.id,x=S.trips.find(x=>x.id===id),a=b.dataset.a;if(!x)return;
  if(a==='open'){openTrip=openTrip===id?null:id;renderTrips();const h=$('trips').querySelector('[data-id="'+CSS.escape(id)+'"] .tHead');if(h)h.focus({preventScroll:true})}
@@ -1111,11 +1214,11 @@ function renderReceipt(){
  if(!R)return;
  const x=tripOf(R);if(R.trip&&!x)return closeReceipt();
  const none=x&&!(x.items||[]).length,inBag=x?'المشوار':'السلة';$('rc').hidden=false;
- const L=R.lines,miss=pairLines(L,bag()),sum=L.reduce((t,l)=>t+l.v,0)+(R.vat||0),okSum=R.total>0&&same(sum,R.total),t=x?x.total:total(),okCart=same(t,R.total),n=v=>'<b class="n">'+fmt(v)+'</b>';
+ const L=R.lines,miss=pairLines(L,bag()),sum=L.reduce((t,l)=>t+l.v,0)+(R.vat||0),cut=x?x.disc||0:bill().disc/100,flatSum=R.total>0&&same(sum,R.total),okSum=flatSum||R.total>0&&cut>0&&same(sum-cut,R.total),t=x?x.total:total(),okCart=same(t,R.total),n=v=>'<b class="n">'+fmt(v)+'</b>';
  const noT=!(R.total>0),why=(h,a)=>a.length?'<br><b>'+h+':</b> '+a.join('، '):'';if(okSum)R.gaps=[];const gaps=R.gaps||[];
  const extra=L.filter(l=>!l.item&&l.v>0).length,all=okCart&&!miss.length&&(none||!extra);
  if(x){x.rc={total:R.total,vat:R.vat||0,lines:L.map(({v,qty,unit,code,k,c,ya,yb})=>({v,qty,unit,code,k,c,ya,yb})),gaps:(R.gaps||[]).map(({v,k,ya,yb})=>({v,k,ya,yb})),short:!(R.total>0)||sum<R.total,sumOk:okSum,bagOk:all};saveLocal();renderTrips()}
- $('rcSum').innerHTML=(x?'<b>فاتورة مشوار '+esc(x.date)+'</b>':'')+(okSum?'<div class="rcv ok">✓ حساب الفاتورة صحيح: مجموع الأسطر يساوي الإجمالي '+n(R.total)+'</div>':
+ $('rcSum').innerHTML=(x?'<b>فاتورة مشوار '+esc(x.date)+'</b>':'')+(okSum?'<div class="rcv ok">✓ حساب الفاتورة صحيح: مجموع الأسطر '+(flatSum?'':n(sum)+' ناقص خصم الكاشير '+n(cut)+' ')+'يساوي الإجمالي '+n(R.total)+'</div>':
   noT?'<div class="rcv warn"><b>لم يظهر إجمالي الفاتورة</b><br>قُرئ '+L.length+' سطرًا مجموعها '+n(sum)+'. '+(R.parts?'إذا بقي جزء من الفاتورة فاضغط «أضف صورة تكملة للفاتورة»، أو':'صوّر آخر الفاتورة، أو')+' اكتب الإجمالي من «عدّل الإجمالي».</div>':
   sum<R.total?'<div class="rcv warn"><b>لم تكتمل قراءة الفاتورة</b><br>قُرئ '+n(sum)+' من أصل '+n(R.total)+'.<br>الباقي '+n(R.total-sum)+' في أسطر لم تُقرأ أو قُرئت خطأ. '+(gaps.length?'راجع الأسطر البرتقالية تحت وأضفها.':R.photo?'اضغط على السطر الناقص في صورة الفاتورة تحت لتكتب سعره.':'صوّر الفاتورة من جديد عن قرب.')+'</div>':
   '<div class="rcv warn"><b>مجموع الأسطر أكبر من الإجمالي بـ '+n(sum-R.total)+'</b><br>مجموعها '+n(sum)+' والإجمالي المطبوع '+n(R.total)+'. الأرجح أن سطرًا قُرئ خطأ أو ليس منتجًا: صحّحه أو احذفه.</div>')+(R.loose&&!okSum?'<div class="rcv warn">لم أجد سطرًا مشتركًا بين بعض الصور، فقد تكون بينها أسطر ناقصة أو مكررة. أضف صورة تكرر آخر أسطر الصورة السابقة.</div>':'')+(R.vat?'<div class="small">يشمل ضريبة مضافة '+fmt(R.vat)+'</div>':'')+
