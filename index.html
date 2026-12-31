@@ -98,6 +98,7 @@ dialog::backdrop{background:#0008}
 #dsBreak{padding-top:12px}#dsBreak div{display:flex;justify-content:space-between;gap:12px;padding:3px 0}#dsBreak .off,.dsOff{color:light-dark(#0f7a3d,#4fd08a)}#dsBreak .off span{min-width:0;overflow-wrap:anywhere}#dsBreak b,.dsOff{white-space:nowrap}
 #ds label{display:block;margin-top:10px;font-size:14px}#ds select,#ds label input:not([type=checkbox]){display:block;width:100%;min-width:0;box-sizing:border-box;min-height:46px;margin-top:4px;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
 #ds .dsTwo{display:grid;grid-template-columns:1fr 1fr;gap:10px}#ds .dsTwo[hidden]{display:none}#ds summary{min-height:44px;display:flex;align-items:center;cursor:pointer}#ds .dsCk{display:flex;gap:8px;align-items:center;min-height:44px}#ds .dsCk input{width:22px;height:22px}
+#ds .dsOnw{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}#ds .dsOnw [aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}#dsPick{border:1px solid var(--line);border-radius:12px;padding:4px 12px;margin:10px 0 0;min-width:0}#dsPick[hidden]{display:none}#ds #dsItems label{display:flex;gap:10px;align-items:center;min-height:46px;margin:0;font-size:16px}#dsItems label+label{border-top:1px solid var(--line)}#dsItems input{width:22px;height:22px;min-height:0;flex:none}#dsItems span{flex:1;min-width:0;overflow-wrap:anywhere}
 #dsList li{padding:10px 0;border-top:1px solid var(--line)}#dsList .foot{margin-top:6px}#dsList .foot button{flex:0 1 auto;min-height:40px;padding:4px 12px}#dsForm{border-top:1px solid var(--line);padding-top:12px}#dsLog li{padding:8px 0;border-top:1px solid var(--line);font-size:14px}
 #shList{list-style:none;margin:8px 0 0;padding:0}.sh{display:grid;grid-template-columns:96px 1fr;gap:10px;padding:10px 0;border-top:1px solid var(--line,#ccc)}
 .sh img{width:96px;height:96px;object-fit:cover;border-radius:10px}.sh .row2{display:flex;gap:6px;margin-top:6px}.sh input{min-width:0;width:100%}.sh .row2 button{flex:none;padding:0 14px}
@@ -165,8 +166,9 @@ dialog::backdrop{background:#0008}
  <ul id="dsList"></ul>
  <form id="dsForm">
   <b id="dsH">أضف خصمًا</b>
+  <div role="group" aria-label="الخصم على" class="dsOnw"><button type="button" id="dsAll" aria-pressed="true">كامل الفاتورة</button><button type="button" id="dsSome" aria-pressed="false">سلع محددة</button></div>
+  <fieldset id="dsPick" hidden><legend class="small">اختر سلعة أو أكثر</legend><div id="dsItems"></div></fieldset>
   <label>نوع الخصم<select id="dsK"><option value="percent">نسبة ٪</option><option value="amount">مبلغ بالريال</option><option value="unit_price">سعر خاص للحبة</option><option value="buy_get">اشترِ واحصل مجانًا</option></select></label>
-  <label>على<select id="dsS"></select></label>
   <label id="dsVl"><span id="dsVt">النسبة</span><input id="dsV" class="n" inputmode="decimal" autocomplete="off"></label>
   <div class="dsTwo" id="dsBG" hidden><label>اشترِ<input id="dsBuy" class="n" inputmode="numeric" value="2"></label><label>والمجاني<input id="dsGet" class="n" inputmode="numeric" value="1"></label></div>
   <details id="dsMore"><summary>شروط الخصم (اختياري)</summary>
@@ -298,37 +300,43 @@ function undo(){const h=hist.pop();if(!h)return toast('لا يوجد شيء لل
 /* ===== the discount button ===== */
 /* the log only grows: nothing in the app edits an entry */
 function logDs(action,x){S.dlog.push({id:uid(),at:new Date().toISOString(),action,...x});if(S.dlog.length>500)S.dlog.splice(0,S.dlog.length-500)}
-let dsEdit=null;
+let dsEdit=null,dsSome=false;const dsPicked=new Set(); /* ids of the chosen cart items; '=' stands for goods of the edited rule that are not in the cart */
 const dsVal=()=>$('dsK').value;
-function dsOn(m){if(!m)return'كل السلة';const i=S.cart.find(i=>fits({match:m},i));return m.label||(i&&i.name)||'منتج'}
-function dsName(r){const b=r.benefit,on=r.match?' على '+dsOn(r.match):'';return b.type==='percent'?'خصم '+b.value+'٪'+on:b.type==='amount'?'خصم '+fmt(b.value)+' ريال'+(r.match?' للحبة'+on:''):b.type==='unit_price'?'سعر خاص '+fmt(b.value)+on:'اشترِ '+b.buy+' واحصل على '+b.get+on}
+function dsOn(m){if(!m)return'كامل الفاتورة';const i=S.cart.find(i=>fits({match:m},i));return m.label||(i&&i.name)||'منتج'}
+function dsName(r){const b=r.benefit,on=r.match?' على '+dsOn(r.match):'';return b.type==='percent'?'خصم '+b.value+'٪'+(on||' على كامل الفاتورة'):b.type==='amount'?'خصم '+fmt(b.value)+' ريال'+(r.match?' للحبة'+on:' على كامل الفاتورة'):b.type==='unit_price'?'سعر خاص '+fmt(b.value)+on:'اشترِ '+b.buy+' واحصل على '+b.get+on}
 const DSWHY={off:()=>'متوقف',early:()=>'لم يبدأ بعد',ended:()=>'انتهى تاريخه',none:()=>'المنتج ليس في السلة',min:w=>'أضف '+fmt(w.need/100)+' ريال ليعمل',qty:w=>'أضف '+w.need+' قطعة ليعمل',beaten:()=>'لم يُطبّق: يوجد خصم أوفر لا يُجمع معه',zero:()=>'لا يخفض السعر الحالي'};
 function renderRules(B=bill()){
  $('dsBtn').textContent='🏷️ خصم عند الكاشير'+(B.disc?' (−'+fmt(B.disc/100)+')':'');if($('ds').hidden)return;
  $('dsList').innerHTML=S.rules.map(r=>{const a=B.done.find(x=>x.id===r.id),w=B.why[r.id],c=[];if(r.when&&r.when.minSpend)c.push('من '+fmt(r.when.minSpend)+' ريال');if(r.benefit.cap)c.push('بحد أقصى '+fmt(r.benefit.cap));if(r.when&&r.when.to)c.push('حتى '+r.when.to);if(!r.stackable)c.push('لا يُجمع مع غيره');
   return'<li data-id="'+esc(r.id)+'"><b>'+esc(r.name)+'</b><div class="small">'+esc(c.join(' • '))+'</div><div class="'+(a?'dsOff':'small')+'">'+(a?'خصم الآن '+fmt(a.off/100)+' ريال':S.cart.length||w&&w.s==='off'?esc(w?DSWHY[w.s](w):''):'السلة فاضية')+'</div><div class="foot"><button type="button" data-a="t" aria-pressed="'+!!r.enabled+'">'+(r.enabled?'إيقاف':'تشغيل')+'</button><button type="button" data-a="e">تعديل</button><button type="button" data-a="d" class="del">حذف</button></div></li>'}).join('');
- const s=$('dsS'),v=s.value;s.innerHTML='<option value="">كل السلة</option>'+S.cart.map(i=>'<option value="'+esc(i.id)+'">'+esc((i.name||'منتج')+' — '+fmt(i.price))+'</option>').join('')+(dsEdit&&dsEdit.match?'<option value="=">'+esc(dsOn(dsEdit.match))+'</option>':'');s.value=[...s.options].some(o=>o.value===v)?v:'';
+ const rest=dsEdit&&dsRest(dsEdit.match);$('dsItems').innerHTML=S.cart.map(i=>'<label><input type="checkbox" value="'+esc(i.id)+'"'+(dsPicked.has(i.id)?' checked':'')+'><span>'+esc(i.name||'منتج')+'</span><b class="n">'+fmt(i.price)+'</b></label>').join('')+(rest?'<label><input type="checkbox" value="="'+(dsPicked.has('=')?' checked':'')+'><span>سلع محفوظة في الخصم وليست في السلة</span></label>':'')||'<p class="small">السلة فاضية. أضف السلع أولًا ثم اخترها هنا.</p>';
  const A={added:'أُضيف',changed:'عُدّل',on:'شُغّل',off:'أُوقف',deleted:'حُذف',applied:'طُبّق عند الحفظ',undone:'تراجع',voided:'أُلغي'};
  $('dsLogBox').hidden=!S.dlog.length;$('dsLog').innerHTML=S.dlog.slice(-50).reverse().map(x=>'<li>'+esc(A[x.action]||x.action)+': '+esc(x.name||'')+(x.action==='applied'?' <span class="n">'+fmt(x.gross)+' ← '+fmt(x.net)+'</span>':'')+'<br><span class="small n">'+esc(new Date(x.at).toLocaleString('en-GB'))+'</span></li>').join('');
 }
-function dsShape(){const k=dsVal();$('dsVl').hidden=k==='buy_get';$('dsBG').hidden=k!=='buy_get';$('dsVt').textContent=k==='percent'?'النسبة ٪':k==='amount'?($('dsS').value?'المبلغ لكل حبة (ريال)':'المبلغ (ريال)'):'سعر الحبة عند الكاشير (ريال)'}
-$('dsK').onchange=$('dsS').onchange=dsShape;
-function dsClear(){dsEdit=null;$('dsForm').reset();$('dsMore').open=false;$('dsH').textContent='أضف خصمًا';$('dsAdd').textContent='أضف الخصم';$('dsNo').hidden=true;renderRules();$('dsS').value='';dsShape()}
+/* the part of a rule's goods that no cart item stands for */
+function dsRest(m){if(!m)return null;const h={codes:(m.codes||[]).filter(c=>!S.cart.some(i=>i.code===c)),names:(m.names||[]).filter(n=>!S.cart.some(i=>i.name===n)),items:[]};if(h.names.length&&S.cart.some(i=>(m.items||[]).includes(i.id)))h.names=h.names.filter(n=>!S.cart.some(i=>(m.items||[]).includes(i.id)&&!(m.names||[]).includes(i.name)));return h.codes.length||h.names.length?h:null}
+function dsMatch(){const c=S.cart.filter(i=>dsPicked.has(i.id)),h=dsPicked.has('=')&&dsEdit?dsRest(dsEdit.match):null,u=a=>[...new Set(a)],q={codes:u([...c.filter(i=>i.code).map(i=>i.code),...(h?h.codes:[])]),names:u([...c.filter(i=>!i.code&&i.name).map(i=>i.name),...(h?h.names:[])]),items:c.filter(i=>!i.code).map(i=>i.id)};
+ const l=u(c.map(i=>i.name||'منتج '+fmt(i.price))),n=l.length+(h?h.codes.length+h.names.length:0);if(!n)return null;for(const k in q)if(!q[k].length)delete q[k];q.label=!l.length?dsEdit.match.label:n<=2&&l.length===n?l.join('، '):n+' سلع: '+l[0]+' وغيرها';return q}
+$('dsAll').onclick=()=>{dsSome=false;dsShape()};$('dsSome').onclick=()=>{dsSome=true;dsShape()};
+$('dsItems').onchange=e=>{const v=e.target.value;if(e.target.checked)dsPicked.add(v);else dsPicked.delete(v)};
+function dsShape(){const k=dsVal();$('dsAll').setAttribute('aria-pressed',!dsSome);$('dsSome').setAttribute('aria-pressed',dsSome);$('dsPick').hidden=!dsSome;$('dsVl').hidden=k==='buy_get';$('dsBG').hidden=k!=='buy_get';$('dsVt').textContent=k==='percent'?'النسبة ٪':k==='amount'?(dsSome?'المبلغ لكل حبة (ريال)':'المبلغ (ريال)'):'سعر الحبة عند الكاشير (ريال)'}
+$('dsK').onchange=()=>{if(dsVal()==='unit_price')dsSome=true;dsShape()};
+function dsClear(){dsEdit=null;$('dsForm').reset();$('dsMore').open=false;$('dsH').textContent='أضف خصمًا';$('dsAdd').textContent='أضف الخصم';$('dsNo').hidden=true;dsSome=false;dsPicked.clear();renderRules();dsShape()}
 $('dsNo').onclick=dsClear;
 $('dsBtn').onclick=()=>{const h=$('ds').hidden;$('ds').hidden=!h;$('dsBtn').setAttribute('aria-expanded',h);if(h)dsClear()};
-$('dsForm').onsubmit=e=>{e.preventDefault();const k=dsVal(),s=$('dsS').value,v=num($('dsV').value),bad=(id,t)=>{$(id).focus();toast(t)};
+$('dsForm').onsubmit=e=>{e.preventDefault();const k=dsVal(),v=num($('dsV').value),bad=(id,t)=>{$(id).focus();toast(t)};
  if(k==='buy_get'){if(!(num($('dsBuy').value)>=1&&Number.isInteger(num($('dsBuy').value))))return bad('dsBuy','اكتب عددًا صحيحًا');if(!(num($('dsGet').value)>=1&&Number.isInteger(num($('dsGet').value))))return bad('dsGet','اكتب عددًا صحيحًا')}
  else if(!(v>0))return bad('dsV',k==='percent'?'اكتب النسبة':'اكتب المبلغ');
  if(k==='percent'&&v>100)return bad('dsV','النسبة لا تزيد عن 100');
- if(k==='unit_price'&&!s)return bad('dsS','اختر المنتج صاحب السعر الخاص');
- let match=null;if(s==='=')match=dsEdit.match;else if(s){const i=S.cart.find(i=>i.id===s);match=i.code?{codes:[i.code]}:{items:[i.id],...(i.name?{names:[i.name]}:{})};match.label=i.name||'منتج '+fmt(i.price)}
+ if(k==='unit_price'&&!dsSome)return bad('dsSome','السعر الخاص يكون على سلع محددة');
+ const match=dsSome?dsMatch():null;if(dsSome&&!match)return bad('dsSome',S.cart.length?'اختر سلعة واحدة على الأقل':'السلة فاضية. أضف السلع أولًا');
  const scope=match||k==='buy_get'?'line':'order',mn=num($('dsMin').value),cap=num($('dsCap').value),when={};if(mn>0)when.minSpend=mn;if($('dsTo').value)when.to=$('dsTo').value;
  const q={id:dsEdit?dsEdit.id:uid(),name:'',enabled:true,scope,priority:PRIO[scope][k],stackable:!$('dsEx').checked,match,when,benefit:{type:k,...(k==='buy_get'?{buy:num($('dsBuy').value),get:num($('dsGet').value)}:{value:v}),...(cap>0?{cap}:{})}};q.name=$('dsN').value.trim()||dsName(q);
  snap();const at=S.rules.findIndex(r=>r.id===q.id);logDs(at<0?'added':'changed',{rule:q.id,name:q.name,before:at<0?null:S.rules[at],after:q});if(at<0)S.rules.push(q);else S.rules[at]=q;commit();dsClear();const B=bill(),a=B.done.find(x=>x.id===q.id),w=B.why[q.id];toast(a?'خصم '+fmt(a.off/100)+' ريال':S.cart.length&&w?'حُفظ الخصم. '+DSWHY[w.s](w):'حُفظ الخصم',true)};
 $('dsList').onclick=e=>{const b=e.target.closest('button');if(!b)return;const r=S.rules.find(r=>r.id===b.closest('li').dataset.id);if(!r)return;const a=b.dataset.a;
  if(a==='t'){snap();const q={...r,enabled:!r.enabled};S.rules=S.rules.map(x=>x===r?q:x);logDs(q.enabled?'on':'off',{rule:r.id,name:r.name});commit()}
  else if(a==='d'){snap();S.rules=S.rules.filter(x=>x!==r);logDs('deleted',{rule:r.id,name:r.name,before:r,after:null});if(dsEdit&&dsEdit.id===r.id)dsClear();commit();toast('حُذف الخصم',true)}
- else{dsClear();dsEdit=r;renderRules();const f=r.benefit,w=r.when||{};$('dsK').value=f.type;$('dsS').value=r.match?'=':'';$('dsV').value=f.value??'';$('dsBuy').value=f.buy||2;$('dsGet').value=f.get||1;$('dsMin').value=w.minSpend||'';$('dsCap').value=f.cap||'';$('dsTo').value=w.to||'';$('dsEx').checked=!r.stackable;$('dsN').value=r.name===dsName(r)?'':r.name;$('dsMore').open=!!(w.minSpend||f.cap||w.to||!r.stackable||$('dsN').value);$('dsH').textContent='عدّل الخصم';$('dsAdd').textContent='احفظ التعديل';$('dsNo').hidden=false;dsShape();$('dsForm').scrollIntoView({block:'nearest'})}};
+ else{dsClear();dsEdit=r;dsSome=!!r.match;if(r.match){S.cart.forEach(i=>{if(fits(r,i))dsPicked.add(i.id)});if(dsRest(r.match))dsPicked.add('=')}renderRules();const f=r.benefit,w=r.when||{};$('dsK').value=f.type;$('dsV').value=f.value??'';$('dsBuy').value=f.buy||2;$('dsGet').value=f.get||1;$('dsMin').value=w.minSpend||'';$('dsCap').value=f.cap||'';$('dsTo').value=w.to||'';$('dsEx').checked=!r.stackable;$('dsN').value=r.name===dsName(r)?'':r.name;$('dsMore').open=!!(w.minSpend||f.cap||w.to||!r.stackable||$('dsN').value);$('dsH').textContent='عدّل الخصم';$('dsAdd').textContent='احفظ التعديل';$('dsNo').hidden=false;dsShape();$('dsForm').scrollIntoView({block:'nearest'})}};
 
 function addItem(name,price,qty=1,code='',typed=false){
  snap();name=(name||'').trim();
